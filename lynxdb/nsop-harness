@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""nsop harness of the searchbench suite (docs/suites.md of nsop).
+
+Runs in lynxdb/ with nsop's environment (NSOP_SCALE, NSOP_QUERIES, NSOP_OUT,
+NSOP_BINARY, ...) and the adapter's scripts: ./start, ./stop, ./load,
+./query, ./data-size. Further variables:
+
+  SEARCHBENCH_DATA_DIR      root of the datasets, as for ../lib/benchmark.sh:
+                            <root>/otel_logs_<scale>/part_*.parquet (required)
+  SEARCHBENCH_QUERY_TIMEOUT cap of a try in seconds, default 60, and
+  SEARCHBENCH_COLD_TIMEOUT  cap of the cold try, default the former: the caps
+                            and defaults of ../lib/benchmark.sh
+  LX_PORT, LX_DATA_DIR      as for the adapter (default 3100, ./lynxdb-data)
+
+Without NSOP_BINARY, ./install builds the release tag LX_REF (default
+v26.12.2.9-stable). A binary whose version is "dev" is refused.
+
+For each query: one cold try after a restart of LynxDB with the OS page cache
+dropped, then two hot tries: the three tries of lib/benchmark.sh. A try that
+hits its cap is a null attempt and the remaining tries are not run, as the
+driver does. result.json is written after the load and after every query.
+Exits 2 when it refuses the scale or the dataset is missing.
+"""
+import glob
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import compare  # noqa: E402
+import ingest  # noqa: E402
+
+DATASETS = {"1m": "otel_logs_1m", "1b": "otel_logs_1b", "10b": "otel_logs_10b"}
+PARTS = {"1m": 1, "1b": 1, "10b": 10}
+HOT_TRIES = 2
+NOTE_CLOUD = ("Published results were measured on GCP n2-standard-32; LynxDB on AWS m6i.8xlarge: "
+              "same vCPU count and memory, different CPU and disk.")
+
+
+class Interrupted(Exception):
+    pass
+
+
+def log(msg):
+    print(f"[harness] {msg}", flush=True)
+
+
+def refuse(msg):
+    print(f"refused: {msg}", file=sys.stderr, flush=True)
+    sys.exit(2)
+
+
+class Harness:
+    def __init__(self):
+        self.out = os.environ["NSOP_OUT"]
+        self.scale = os.environ.get("NSOP_SCALE", "")
+        self.keys = [k for k in os.environ.get("NSOP_QUERIES", "").split(",") if k]
+        self.cap = float(os.environ.get("SEARCHBENCH_QUERY_TIMEOUT") or 60)
+        self.cold_cap = float(os.environ.get("SEARCHBENCH_COLD_TIMEOUT") or self.cap)
+        self.env = dict(os.environ)
+        self.env.setdefault("LX_PORT", "3100")
+        self.env.setdefault("LX_DATA_DIR", os.path.join(HERE, "lynxdb-data"))
+        self.result = {"schema": 1, "queries": []}
+        self.notes = []
+        self.started = False
+
+    # --- result.json -------------------------------------------------------
+    def write(self):
+        if self.notes:
+            self.result["notes"] = " ".join(self.notes)
+        tmp = os.path.join(self.out, ".result.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.result, f, indent=1)
+            f.write("\n")
+        os.replace(tmp, os.path.join(self.out, "result.json"))
+
+    # --- processes ---------------------------------------------------------
+    def run(self, args, **kw):
+        return subprocess.run(args, cwd=HERE, env=self.env, **kw)
+
+    def start(self):
+        self.started = True
+        if self.run(["./start"]).returncode != 0:
+            raise RuntimeError("LynxDB did not start")
+
+    def stop(self):
+        if self.started:
+            self.run(["./stop"])
+            self.started = False
+
+    def drop_caches(self):
+        """Drop the OS page cache; say so loudly when it cannot."""
+        os.sync()
+        if sys.platform.startswith("linux"):
+            try:
+                with open("/proc/sys/vm/drop_caches", "w") as f:
+                    f.write("3\n")
+                return True
+            except OSError:
+                r = subprocess.run(["sudo", "-n", "tee", "/proc/sys/vm/drop_caches"], input=b"3\n",
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if r.returncode == 0:
+                    return True
+        elif sys.platform == "darwin":
+            if subprocess.run(["sudo", "-n", "purge"], stderr=subprocess.DEVNULL).returncode == 0:
+                return True
+        log("WARNING: cannot drop the OS page cache (needs root or passwordless sudo); "
+            "this cold try runs with a warm page cache")
+        note = "Cold tries ran without dropping the OS page cache."
+        if note not in self.notes:
+            self.notes.append(note)
+        return False
+
+    # --- steps ---------------------------------------------------------------
+    def prepare(self):
+        if os.environ.get("NSOP_SUITE", "searchbench") != "searchbench":
+            refuse(f"unknown suite {os.environ.get('NSOP_SUITE')}")
+        if self.scale not in DATASETS:
+            refuse(f"unknown scale {self.scale!r}; this harness runs {', '.join(DATASETS)}")
+        root = os.environ.get("SEARCHBENCH_DATA_DIR")
+        if not root:
+            refuse("SEARCHBENCH_DATA_DIR is not set: the root directory of the datasets of ../lib/download-otel-logs")
+        self.data = os.path.join(root, DATASETS[self.scale])
+        files = sorted(glob.glob(os.path.join(self.data, "part_*.parquet")))
+        hint = (f"fetch it with SEARCHBENCH_DATA_DIR={self.data} SEARCHBENCH_DATASET={DATASETS[self.scale]} "
+                f"../lib/download-otel-logs")
+        if len(files) != PARTS[self.scale]:
+            refuse(f"{self.data} holds {len(files)} part_*.parquet files, not {PARTS[self.scale]}; {hint}")
+        rows = sum(ingest.Part(p).rows for p in files)
+        want = int(os.environ.get("NSOP_SCALE_ROWS") or rows)
+        if rows != want:
+            refuse(f"the files of {self.data} hold {rows} rows, the scale {self.scale} {want}; {hint}")
+        self.rows = rows
+
+        binary = os.environ.get("NSOP_BINARY")
+        if not binary:
+            log("NSOP_BINARY is not set: building " + os.environ.get("LX_REF", "v26.12.2.9-stable"))
+            env = {k: v for k, v in self.env.items() if k != "LX_BINARY"}
+            if subprocess.run(["./install"], cwd=HERE, env=env).returncode != 0:
+                print("building LynxDB failed", file=sys.stderr)
+                sys.exit(1)
+            binary = os.path.join(HERE, "lynxdb")
+        self.env["LX_BIN"] = binary
+        out = subprocess.run([binary, "version"], capture_output=True, text=True)
+        try:
+            info = json.loads(out.stdout)
+        except ValueError:
+            refuse(f"{binary} version printed no JSON: {out.stdout.strip()[:200]} {out.stderr.strip()[:200]}")
+        version = info.get("version", "")
+        if not version or version == "dev":
+            refuse(f"{binary} reports version {version!r}: build it with -ldflags \"$(tools/dist/ldflags.sh)\" "
+                   f"so that the result names the version measured")
+        log(f"LynxDB {version}, commit {info.get('commit')}, {binary}")
+        self.result["system"] = {"version": version}
+        if self.scale in ("1b", "10b"):
+            self.notes.append(NOTE_CLOUD)
+
+        if subprocess.run(["./check"], cwd=HERE, env=self.env).returncode == 0:
+            refuse(f"a server already answers on port {self.env['LX_PORT']}")
+        data_dir = self.env["LX_DATA_DIR"]
+        if os.path.exists(data_dir) and os.listdir(data_dir):
+            if not os.path.isdir(os.path.join(data_dir, "indexes")):
+                refuse(f"{data_dir} is not empty and holds no LynxDB data; not removing it")
+            log(f"removing the data of an earlier run in {data_dir}")
+            shutil.rmtree(data_dir)
+
+        self.reference = None
+        ref_path = os.path.join(HERE, "reference", f"{DATASETS[self.scale]}.json")
+        if os.path.exists(ref_path):
+            with open(ref_path, encoding="utf-8") as f:
+                self.reference = json.load(f)["queries"]
+
+    def load(self):
+        self.start()
+        log(f"loading {self.rows} rows from {self.data}")
+        env = dict(self.env, SEARCHBENCH_DATA_DIR=self.data)
+        t0 = time.monotonic()
+        p = subprocess.Popen(["./load"], cwd=HERE, env=env, stdout=subprocess.PIPE, text=True)
+        held = None
+        for line in p.stdout:
+            print(line, end="", flush=True)
+            m = re.match(r"==> otel_logs holds (\d+) rows", line)
+            if m:
+                held = int(m.group(1))
+        rc = p.wait()
+        seconds = time.monotonic() - t0
+        if rc != 0 or held is None:
+            raise RuntimeError(f"load failed (exit {rc})")
+        size = int(self.run(["./data-size"], capture_output=True, text=True).stdout.strip())
+        self.result["load"] = {"seconds": round(seconds, 3), "rows": held}
+        self.result["storage"] = {"bytes": size}
+        log(f"load {seconds:.1f} s, {held} rows, {size} bytes")
+        self.write()
+
+    def attempt(self, text, cap):
+        """(seconds or None, stdout, rows, why) of one try."""
+        try:
+            p = self.run(["./query"], input=text, capture_output=True, text=True, timeout=cap + 30)
+        except subprocess.TimeoutExpired:
+            return None, "", None, "cap"
+        if p.returncode == 124:
+            return None, "", None, "cap"
+        if p.returncode != 0:
+            return None, "", None, p.stderr.strip().splitlines()[-1] if p.stderr.strip() else f"exit {p.returncode}"
+        lines = p.stderr.strip().splitlines()
+        m = re.search(r"SEARCHBENCH_ROWS=(\d+)", p.stderr)
+        return float(lines[-1]), p.stdout, int(m.group(1)) if m else None, None
+
+    def query(self, key):
+        path = os.path.join(HERE, "queries", "lynxdb", f"{key}.ppl")
+        # The entry joins result.json once the query is done: a query cut
+        # short by SIGTERM is left out, and nsop records it as not run.
+        entry = {"key": key, "cold": [], "hot": []}
+        if not os.path.exists(path):
+            entry["error"] = "no PPL text for this query"
+            self.result["queries"].append(entry)
+            return
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.stop()
+        self.drop_caches()
+        self.start()
+        errors, last, rows, capped = [], None, None, None
+        for i in range(1 + HOT_TRIES):
+            cap = self.cold_cap if i == 0 else self.cap
+            self.env["LX_QUERY_TIMEOUT"] = f"{cap:g}"
+            if capped is not None:
+                t, why = None, None  # the driver pads the tries after a capped one
+            else:
+                t, out, n, why = self.attempt(text, cap)
+                if why == "cap":
+                    capped = cap
+                elif why:
+                    errors.append(why)
+                else:
+                    last, rows = out, n
+            (entry["cold"] if i == 0 else entry["hot"]).append(round(t, 6) if t is not None else None)
+        if last is None:
+            entry["error"] = (f"timed out: every try hit the cap of {capped:g} s" if capped is not None
+                              else errors[-1][:500] if errors else "no try succeeded")
+        else:
+            entry["answer"] = {"rows": rows}
+            ref = (self.reference or {}).get(key)
+            if ref is not None:
+                try:
+                    ok, detail = compare.check(ref, compare.parse_answer(last))
+                except (ValueError, KeyError, TypeError) as e:
+                    ok, detail = False, f"unreadable answer: {e}"
+                entry["answer"]["check"] = "match" if ok else "mismatch"
+                if not ok:
+                    log(f"{key}: answer differs from the reference: {detail}")
+        self.result["queries"].append(entry)
+
+        def fmt(v):
+            return "null" if v is None else f"{v:.3f}"
+        log(f"{key}: cold {fmt(entry['cold'][0])}, hot {' '.join(fmt(v) for v in entry['hot'])}"
+            + (f", {rows} rows" if last is not None else f", {entry['error']}")
+            + (f", {entry['answer']['check']}" if "check" in entry.get("answer", {}) else ""))
+
+
+def main():
+    h = Harness()
+
+    def on_signal(signum, _frame):
+        raise Interrupted(signal.Signals(signum).name)
+
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+    h.prepare()
+    log(f"caps per try: cold {h.cold_cap:g} s, hot {h.cap:g} s")
+    code = 0
+    try:
+        h.load()
+        for key in h.keys:
+            h.query(key)
+            h.write()
+    except Interrupted as e:
+        h.result["failure"] = f"interrupted by {e}"
+        code = 128 + 15
+    except Exception as e:  # noqa: BLE001 -- the failure goes into result.json
+        h.result["failure"] = str(e).splitlines()[0][:500] if str(e) else type(e).__name__
+        print(f"failure: {h.result['failure']}", file=sys.stderr)
+        code = 1
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        h.write()
+        h.stop()
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

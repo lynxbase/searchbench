@@ -1,1 +1,1 @@
-source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by ScopeName
+source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by ScopeName | fields ScopeName, cnt

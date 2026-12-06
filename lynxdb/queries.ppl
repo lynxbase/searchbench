@@ -116,33 +116,33 @@ UNSUPPORTED: top_k BM25 -- LynxDB computes no relevance scores
 -- Q53 task=top_k filter=and,window freq=hi (term + service + Timestamp BETWEEN 6h)
 UNSUPPORTED: top_k BM25 -- LynxDB computes no relevance scores
 -- Q54 task=group_by filter=or freq=hi (key=SeverityText, ordered)
-source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by SeverityText | sort - cnt
+source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by SeverityText | sort - cnt | fields SeverityText, cnt
 -- Q55 task=group_by filter=term freq=hi (key=SeverityText, ordered)
-source=otel_logs Body=charge | stats count() as cnt by SeverityText | sort - cnt
+source=otel_logs Body=charge | stats count() as cnt by SeverityText | sort - cnt | fields SeverityText, cnt
 -- Q56 task=group_by filter=and freq=hi (key=SeverityText, NO order by)
-source=otel_logs Body=failed Body=order | stats count() as cnt by SeverityText
+source=otel_logs Body=failed Body=order | stats count() as cnt by SeverityText | fields SeverityText, cnt
 -- Q57 task=group_by filter=or freq=hi (key=ScopeName, top 20 ordered)
-source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by ScopeName | sort - cnt | head 20
+source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by ScopeName | sort - cnt | head 20 | fields ScopeName, cnt
 -- Q58 task=group_by filter=regexp freq=hi (key=ScopeName)
-source=otel_logs | where query_string(['Body'], '/charg.*/') | stats count() as cnt by ScopeName | sort - cnt | head 20
+source=otel_logs | where query_string(['Body'], '/charg.*/') | stats count() as cnt by ScopeName | sort - cnt | head 20 | fields ScopeName, cnt
 -- Q59 task=group_by filter=fuzzy freq=mid (key=ScopeName)
 UNSUPPORTED: fuzzy matching -- outside the log-search subset (edit distance)
 -- Q60 task=group_by filter=or freq=hi (key=ScopeName, NO order by)
-source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by ScopeName
+source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by ScopeName | fields ScopeName, cnt
 -- Q61 task=group_by filter=term freq=hi (key=minute)
-source=otel_logs Body=error | stats count() as cnt by span(_time, 1m) as minute | sort minute
+source=otel_logs Body=error | stats count() as cnt by span(_time, 1m) as minute | sort minute | fields minute, cnt
 -- Q62 task=group_by filter=and freq=hi (key=minute)
-source=otel_logs Body=failed Body=order | stats count() as cnt by span(_time, 1m) as minute | sort minute
+source=otel_logs Body=failed Body=order | stats count() as cnt by span(_time, 1m) as minute | sort minute | fields minute, cnt
 -- Q63 task=group_by filter=phrase freq=mid (key=minute)
-source=otel_logs Body="failed to place order" | stats count() as cnt by span(_time, 1m) as minute | sort minute
+source=otel_logs Body="failed to place order" | stats count() as cnt by span(_time, 1m) as minute | sort minute | fields minute, cnt
 -- Q64 task=group_by filter=or freq=hi (key=minute)
-source=otel_logs (Body=error OR Body=failed OR Body=charge) | stats count() as cnt by span(_time, 1m) as minute | sort minute
+source=otel_logs (Body=error OR Body=failed OR Body=charge) | stats count() as cnt by span(_time, 1m) as minute | sort minute | fields minute, cnt
 -- Q65 task=group_by filter=term freq=hi (key=minute, NO order by)
-source=otel_logs Body=error | stats count() as cnt by span(_time, 1m) as minute
+source=otel_logs Body=error | stats count() as cnt by span(_time, 1m) as minute | fields minute, cnt
 -- Q66 task=group_by filter=and freq=hi (key=SeverityText, Body term + indexed service)
-source=otel_logs Body=failed | where ServiceName = 'frontend' | stats count() as cnt by SeverityText | sort - cnt
+source=otel_logs Body=failed | where ServiceName = 'frontend' | stats count() as cnt by SeverityText | sort - cnt | fields SeverityText, cnt
 -- Q67 task=group_by filter=or freq=hi (two keys: SeverityText, ScopeName)
-source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by SeverityText, ScopeName | sort - cnt | head 20
+source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by SeverityText, ScopeName | sort - cnt | head 20 | fields SeverityText, ScopeName, cnt
 -- Q68 task=recent filter=and,window freq=hi (recent failed-order logs from checkout)
 source=otel_logs Body=failed Body=order | where ServiceName = 'checkout' and _time >= '2025-09-23 00:00:00' and _time <= '2025-09-23 00:30:00' | sort - _time | head 100 | fields Timestamp, ServiceName, SeverityText, Body
 -- Q69 task=recent filter=or,window freq=hi (recent error/failed/charge, severity>=warn)

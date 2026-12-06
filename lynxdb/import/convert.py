@@ -24,10 +24,11 @@ MAPPING
   try runs after a restart with dropped caches. A null try is a try that
   failed; a row of nulls is a query the engine does not answer (its queries
   file says UNSUPPORTED, or it fails by design). A try that hit the driver's
-  per-try cap is written as the cap itself, an integer (60, or the cold cap,
-  180 at 10b), where measured times carry decimals; such a try is a failed
-  attempt here, not a time, so nsop scores the query with its penalty for a
-  missing time.
+  per-try cap is written as the cap itself, a JSON integer, where measured
+  times carry decimals; such a try is a failed attempt here, not a time, so
+  nsop scores the query with its penalty for a missing time. Any other
+  integer, and any time at or above its cap, stops the conversion of the
+  file (see CAPS).
 * load_time and data_size come from the engine's load record
   (results/load/<dataset>[.<build>].json), which upstream treats as the
   source of truth, else from the result file.
@@ -56,6 +57,22 @@ ENVIRONMENT = {
     # n2 machine types are x86-64 only.
     "arch": "amd64",
     "note": "GCP n2-standard-32, 3 TB pd-ssd",
+}
+# The per-try caps of the published runs in seconds, (cold, hot). The driver,
+# lib/benchmark.sh, writes a try it killed at the cap as the cap itself, a JSON
+# integer, and pads the tries it then skips with the hot cap. Its defaults are
+# SEARCHBENCH_QUERY_TIMEOUT=60 for every try and SEARCHBENCH_COLD_TIMEOUT
+# equal to it. No published file records its caps, so the runs that used
+# others are listed by file. None is a cap that is not known: then no try may
+# be an integer, and no time is too long.
+DEFAULT_CAPS = (60, 60)
+CAPS = {
+    # clickhouse/README.md: run with SEARCHBENCH_COLD_TIMEOUT=180.
+    "clickhouse/results/clickhouse_otel_logs_10b.json": (180, 60),
+    # Published (028870b) before the driver had a cold cap (814f5a1): its cold
+    # tries take up to 116.4 s and none hit a cap, so the run's one cap was
+    # higher or off.
+    "serenedb/results/serenedb_otel_logs_10b.json": (None, None),
 }
 # Top-level fields of a result file that the conversion uses.
 MAPPED = {"system", "version", "os", "date", "dataset", "tags", "load_time",
@@ -296,25 +313,38 @@ def unsupported_reasons(path):
     return reasons
 
 
-def is_time(v):
-    return isinstance(v, float)
+def tries_of(qid, row, caps):
+    """The attempts of a published row, a try at its cap failed (None), and the number of those."""
+    if not isinstance(row, list) or not row:
+        raise Error("%s: row %r is not a list of tries" % (qid, row))
+    tries, capped = [], 0
+    for i, v in enumerate(row):
+        kind, cap = ("cold", caps[0]) if i == 0 else ("hot", caps[1])
+        if v is None:
+            tries.append(None)
+        elif isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise Error("%s: %s try %r is not a time" % (qid, kind, v))
+        elif isinstance(v, int):
+            if v != cap:
+                raise Error("%s: %s try %d is a whole number but not the run's %s cap (%s)"
+                            % (qid, kind, v, kind, "not known" if cap is None else "%d s" % cap))
+            tries.append(None)
+            capped += 1
+        elif cap is not None and v >= cap:
+            raise Error("%s: %s try %r is at or above the run's %s cap of %d s" % (qid, kind, v, kind, cap))
+        else:
+            tries.append(v)
+    return tries, capped
 
 
-def convert_query(key, row, system, reason):
-    """One declared query from its published row ([cold, hot, hot]) or None."""
+def convert_query(key, row, tries, system, reason):
+    """One declared query from its published row ([cold, hot, hot]) and its attempts, or None."""
     q = {"key": key}
     if row is None:
         q["error"] = "the published result has no row for this query"
         return q
-    if not isinstance(row, list) or not row:
-        raise Error("%s: row %r is not a list of tries" % (key, row))
-    tries = []
-    for v in row:
-        if v is not None and not isinstance(v, (int, float)) or isinstance(v, bool):
-            raise Error("%s: try %r is not a time" % (key, v))
-        tries.append(v if is_time(v) else None)
     q["cold"], q["hot"] = tries[:1], tries[1:]
-    if any(is_time(v) for v in row):
+    if any(v is not None for v in tries):
         return q
     if any(v is not None for v in row):
         caps = ["cold %s s" % row[0]] if row[0] is not None else []
@@ -356,11 +386,16 @@ def convert(path, root, queries, scales, repo, suite_key):
         raise Error("scale %s is not declared (declared: %s)" % (scale, ", ".join(scales)))
 
     tags = d.get("query_tags") or []
-    by_id = {}
-    for i in range(len(d["result"])):
+    caps = CAPS.get(rel, DEFAULT_CAPS)
+    by_id, tries_by_id, capped = {}, {}, {}
+    for i, row in enumerate(d["result"]):
         qid = tags[i].get("id") if i < len(tags) and isinstance(tags[i], dict) else ""
-        by_id[qid or "Q%d" % (i + 1)] = d["result"][i]
-    reasons = unsupported_reasons(queries_file(engine_dir, base))
+        qid = qid or "Q%02d" % (i + 1)
+        by_id[qid] = row
+        tries_by_id[qid], capped[qid] = tries_of(qid, row, caps)
+    qfile = queries_file(engine_dir, base)
+    reasons = unsupported_reasons(qfile)
+    load_path, record = load_record(engine_dir, d["dataset"], variant_of(base, d["dataset"]))
 
     result = {
         "schema": 1,
@@ -393,7 +428,6 @@ def convert(path, root, queries, scales, repo, suite_key):
     if ignored:
         result["source"]["ignored"] = ignored
 
-    load_path, record = load_record(engine_dir, d["dataset"], variant_of(base, d["dataset"]))
     load_time, data_size = d.get("load_time"), d.get("data_size")
     if record is not None:
         load_time = record.get("load_time", load_time)
@@ -407,17 +441,16 @@ def convert(path, root, queries, scales, repo, suite_key):
         notes.append("Load time and data size from %s/blob/main/%s, which differs from the result file."
                      % (GITHUB, os.path.relpath(load_path, root).replace(os.sep, "/")))
 
-    rows = [by_id.get(k.upper()) for k in queries]
-    result["queries"] = [convert_query(k, row, name, reasons.get(k.upper()))
-                         for k, row in zip(queries, rows)]
-    if any(isinstance(v, int) for row in rows if isinstance(row, list) for v in row):
+    result["queries"] = [convert_query(k, by_id.get(k.upper()), tries_by_id.get(k.upper()), name,
+                                       reasons.get(k.upper())) for k in queries]
+    if any(capped.get(k.upper()) for k in queries):
         notes.append("Tries that hit the per-try cap of the published run are recorded as failed attempts.")
     if notes:
         result["notes"] = " ".join(notes)
     if not any(q.get("cold") and any(v is not None for v in q["cold"] + q["hot"]) for q in result["queries"]):
         result["status"] = "failed"
         result["failure"] = "no declared query has a time in the published result"
-    return "%s-%s" % (key, scale), result, original
+    return "%s-%s" % (key, scale), result, original, sum(capped.get(k.upper(), 0) for k in queries)
 
 
 def main(argv=None):
@@ -443,7 +476,7 @@ def main(argv=None):
         try:
             if path.endswith(".partial.json"):
                 raise Error("an unfinished run's snapshot, not a published result")
-            name, result, original = convert(path, root, queries, scales, args.repo, args.suite)
+            name, result, original, capped = convert(path, root, queries, scales, args.repo, args.suite)
             out = os.path.join(args.out, name)
             if os.path.exists(out):
                 raise Error("%s exists" % out)
@@ -458,9 +491,9 @@ def main(argv=None):
             failed += 1
             continue
         timed = sum(1 for q in result["queries"] if any(v is not None for v in q.get("cold", []) + q.get("hot", [])))
-        print("%s: %s %s at %s, %d of %d declared queries with a time" % (
+        print("%s: %s %s at %s, %d of %d declared queries with a time, %d tries at the cap" % (
             out, result["system"]["key"], result["system"].get("version", "(no version)"),
-            result["scale"]["key"], timed, len(result["queries"])))
+            result["scale"]["key"], timed, len(result["queries"]), capped))
     if failed:
         print("convert: %d of %d not converted" % (failed, len(args.files)), file=sys.stderr)
         return 1

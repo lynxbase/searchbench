@@ -2,7 +2,7 @@
 """Tests of convert.py on files cut from published results (testdata/).
 
 Run: python3 lynxdb/import/test_convert.py
-When nsop is on PATH, every converted result is also checked with
+It needs git, to make a checkout of the files. When nsop is on PATH, every converted result is also checked with
 `nsop suite check`.
 """
 import json
@@ -30,11 +30,40 @@ FILES = {
 }
 
 
+def git(root, *args):
+    return subprocess.run(["git", "-C", root, "-c", "user.name=test", "-c", "user.email=test@invalid",
+                           "-c", "commit.gpgsign=false"] + list(args),
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def checkout(tmp, edit=None):
+    """A git checkout of the cut files under tmp, with edit(root) committed; its root and commit."""
+    root = os.path.join(tmp, "searchbench")
+    shutil.copytree(UPSTREAM, root)
+    git(root, "init", "-q")
+    if edit:
+        edit(root)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "results")
+    return root, git(root, "rev-parse", "HEAD")
+
+
+def set_row(root, rel, qid, row):
+    path = os.path.join(root, rel)
+    with open(path, encoding="utf-8") as fh:
+        d = json.load(fh)
+    d["result"][[t["id"] for t in d["query_tags"]].index(qid)] = row
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(d, fh)
+
+
 class ConvertTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.out = tempfile.mkdtemp(prefix="searchbench-convert-")
-        files = [os.path.join(UPSTREAM, f) for f in FILES.values()]
+        cls.tmp = tempfile.mkdtemp(prefix="searchbench-convert-")
+        cls.root, cls.commit = checkout(cls.tmp)
+        cls.out = os.path.join(cls.tmp, "out")
+        files = [os.path.join(cls.root, f) for f in FILES.values()]
         rc = convert.main(["--declaration", DECLARATION, "--out", cls.out] + files)
         assert rc == 0, "convert failed"
         cls.results = {}
@@ -44,7 +73,7 @@ class ConvertTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        shutil.rmtree(cls.out)
+        shutil.rmtree(cls.tmp)
 
     def queries(self, name):
         return {q["key"]: q for q in self.results[name]["queries"]}
@@ -90,7 +119,7 @@ class ConvertTest(unittest.TestCase):
         # the engine's default one.
         self.assertEqual(r["load"], {"seconds": 11911.485})
         base = "elasticsearch_esql_otel_logs_1b"
-        self.assertEqual(os.path.basename(convert.queries_file(os.path.join(UPSTREAM, "elastic"), base)), "queries.esql")
+        self.assertEqual(os.path.basename(convert.queries_file(os.path.join(self.root, "elastic"), base)), "queries.esql")
 
     def test_cold_and_hot(self):
         self.assertEqual(self.queries("clickhouse-10b")["q01"], {"key": "q01", "cold": [2.431], "hot": [0.268, 0.347]})
@@ -114,6 +143,24 @@ class ConvertTest(unittest.TestCase):
         self.assertIn("cap", self.results["clickhouse-10b"]["notes"])
         self.assertNotIn("notes", self.results["victorialogs-1b"])
 
+    def test_other_numbers_stop_the_file(self):
+        rel = FILES["clickhouse-10b"]
+        cases = [
+            ([2, 0.268, 0.347], "Q01: cold try 2 is a whole number but not the run's cold cap (180 s)"),
+            ([2.431, 60.0, 0.347], "Q01: hot try 60.0 is at or above the run's hot cap of 60 s"),
+            ([180.5, 60, 60], "Q01: cold try 180.5 is at or above the run's cold cap of 180 s"),
+        ]
+        for row, want in cases:
+            tmp = tempfile.mkdtemp(prefix="searchbench-convert-")
+            try:
+                root, _ = checkout(tmp, lambda r: set_row(r, rel, "Q01", row))
+                queries, scales = convert.read_declaration(DECLARATION, "searchbench")
+                with self.assertRaises(convert.Error) as e:
+                    convert.convert(os.path.join(root, rel), root, queries, scales, "lynxbase/lynxdb", "searchbench")
+                self.assertEqual(str(e.exception), want)
+            finally:
+                shutil.rmtree(tmp)
+
     def test_query_without_a_row(self):
         q = self.queries("opensearch-1b")
         self.assertEqual(q["q84"], {"key": "q84", "error": "the published result has no row for this query"})
@@ -122,15 +169,15 @@ class ConvertTest(unittest.TestCase):
     def test_undeclared_scale_and_existing_output_are_refused(self):
         out = tempfile.mkdtemp(prefix="searchbench-convert-")
         try:
-            decl = os.path.join(out, "nsop.yaml")
+            decl = os.path.join(self.tmp, "nsop-without-10b.yaml")
             with open(DECLARATION, encoding="utf-8") as fh:
                 text = fh.read().replace("      - key: 10b\n        rows: 1e10\n", "")
             with open(decl, "w", encoding="utf-8") as fh:
                 fh.write(text)
-            f = os.path.join(UPSTREAM, FILES["clickhouse-10b"])
+            f = os.path.join(self.root, FILES["clickhouse-10b"])
             self.assertEqual(convert.main(["--declaration", decl, "--out", out, f]), 1)
             self.assertFalse(os.path.exists(os.path.join(out, "clickhouse-10b")))
-            f = os.path.join(UPSTREAM, FILES["victorialogs-1b"])
+            f = os.path.join(self.root, FILES["victorialogs-1b"])
             self.assertEqual(convert.main(["--declaration", decl, "--out", out, f]), 0)
             self.assertEqual(convert.main(["--declaration", decl, "--out", out, f]), 1)
         finally:

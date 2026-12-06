@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Stop the LynxDB server started by ./start (idempotent). SIGTERM flushes and
+# closes the store; SIGKILL follows after LX_STOP_TIMEOUT seconds.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+: "${LX_STOP_TIMEOUT:=900}"
+
+[[ -f server.pid ]] || exit 0
+pid=$(cat server.pid)
+if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 $((LX_STOP_TIMEOUT * 5))); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.2
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        echo "LynxDB did not stop within ${LX_STOP_TIMEOUT}s; killing it" >&2
+        kill -9 "$pid" 2>/dev/null || true
+    fi
+fi
+rm -f server.pid

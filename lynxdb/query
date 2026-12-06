@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Run one LynxDB query; timing on stderr.
+#
+# stdin = one PPL query. stdout = the answer: a count as a bare number, other
+# tables as one JSON object per row keyed by column, events as one JSON object
+# per event. stderr = SEARCHBENCH_ROWS=<n>, the server's own time, and last the
+# curl %{time_total} seconds: client round-trip, comparable across engines.
+#
+# A query line may instead be `UNSUPPORTED: <reason>` for a query outside the
+# log-search subset (README.md, "Coverage"). It exits 3 without sending
+# anything, so lib/benchmark.sh records a null latency and logs the reason.
+set -euo pipefail
+
+: "${LX_PORT:=3100}"
+# The server waits up to LX_QUERY_WAIT seconds for the answer (the request's
+# "wait"); a longer query is answered 202 with a job handle, an error here.
+# Past it curl gives up too, which cancels the query on the server.
+: "${LX_QUERY_WAIT:=$(( ${SEARCHBENCH_QUERY_TIMEOUT:-60} + 30 ))}"
+
+q=$(cat)
+if [[ "$q" == UNSUPPORTED:* ]]; then
+    echo "${q#UNSUPPORTED: }" >&2
+    exit 3
+fi
+
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+meta=$(jq -nc --arg q "$q" --argjson wait "$LX_QUERY_WAIT" '{q: $q, wait: $wait}' \
+    | curl -sS -o "$out" -w '%{http_code} %{time_total}' --max-time "$(( LX_QUERY_WAIT + 5 ))" \
+        -X POST -H 'Content-Type: application/json' --data-binary @- \
+        "http://127.0.0.1:${LX_PORT}/api/v1/query")
+code=${meta%% *}
+rt=${meta##* }
+if [[ "$code" != 200 ]]; then
+    echo "HTTP ${code}: $(head -c 2000 "$out")" >&2
+    exit 1
+fi
+
+jq -c '.data as $d
+    | if $d.type == "aggregate" then
+        if ($d.columns | length) == 1 and ($d.rows | length) == 1 then $d.rows[0][0]
+        else $d.rows[] | [$d.columns, .] | transpose | map({(.[0]): .[1]}) | add
+        end
+      else $d.events[] end' "$out"
+jq -r '"SEARCHBENCH_ROWS=\(.data.rows // .data.events | length)", "server_seconds: \(.meta.took_ms / 1000)"' "$out" >&2
+printf '%s\n' "$rt" >&2

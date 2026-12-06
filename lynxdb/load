@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Create the otel_logs index and load $SEARCHBENCH_DATA_DIR/part_*.parquet.
+#
+# The files go one after another, each row group of a file as a Parquet body
+# of its own, several in flight (ingest.py says why). The load then waits for
+# the merges with POST /indexes/otel_logs/compact, so that queries do not run
+# beside them, and checks that the index holds every row of the files.
+#
+# The index is sorted by ServiceName (index.json), as the ClickHouse table is
+# ordered by (ServiceName, Timestamp); its time is Timestamp, which LynxDB
+# takes as the time of an event by default.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+: "${SEARCHBENCH_DATA_DIR:?SEARCHBENCH_DATA_DIR must be set to a directory containing part_*.parquet (no default)}"
+: "${LX_PORT:=3100}"
+: "${LX_DATA_DIR:=${PWD}/lynxdb-data}"
+: "${LX_LOAD_WORKERS:=}"
+: "${LX_PYTHON:=python3}"
+URL="http://127.0.0.1:${LX_PORT}"
+
+shopt -s nullglob
+parquet=( "$SEARCHBENCH_DATA_DIR"/part_*.parquet )
+shopt -u nullglob
+[[ ${#parquet[@]} -gt 0 ]] || { echo "no part_*.parquet in $SEARCHBENCH_DATA_DIR" >&2; exit 1; }
+
+# The index cannot be emptied or dropped, so a load into a server that already
+# holds it starts over from an empty data directory.
+if curl -fsS "${URL}/api/v1/indexes/otel_logs" >/dev/null 2>&1; then
+    echo "==> otel_logs exists; restarting LynxDB on an empty ${LX_DATA_DIR}"
+    ./stop
+    rm -rf "$LX_DATA_DIR"
+    ./start
+fi
+
+echo "==> creating index otel_logs"
+curl -fsS -X PUT -H 'Content-Type: application/json' --data-binary @index.json \
+    "${URL}/api/v1/indexes/otel_logs" >/dev/null
+
+echo "==> ingesting ${#parquet[@]} file(s)"
+"$LX_PYTHON" ingest.py --url "$URL" --index otel_logs ${LX_LOAD_WORKERS:+--workers "$LX_LOAD_WORKERS"} \
+    "${parquet[@]}" | tee ingest.out
+expected=$(tail -n 1 ingest.out | jq '.rows')
+rm -f ingest.out
+
+echo "==> compacting"
+curl -fsS -X POST "${URL}/api/v1/indexes/otel_logs/compact" | jq -c '.data'
+
+held=$(jq -nc '{q: "source=otel_logs | stats count()", wait: 3600}' \
+    | curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "${URL}/api/v1/query" \
+    | jq '.data.rows[0][0]')
+echo "==> otel_logs holds ${held} rows; the files hold ${expected}"
+[[ "$held" == "$expected" ]] || { echo "row count mismatch: ${held} held, ${expected} in the files" >&2; exit 1; }

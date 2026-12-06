@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Bytes of everything LynxDB stores under its data directory: parts, token
+# filters, manifests and the write-ahead log.
+set -euo pipefail
+cd "$(dirname "$0")"
+: "${LX_DATA_DIR:=${PWD}/lynxdb-data}"
+if du -sb "$LX_DATA_DIR" >/dev/null 2>&1; then
+    du -sb "$LX_DATA_DIR" | cut -f1
+else
+    # BSD du (macOS) has no -b: 1 KiB blocks.
+    echo $(( $(du -sk "$LX_DATA_DIR" | cut -f1) * 1024 ))
+fi

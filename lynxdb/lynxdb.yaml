@@ -1,0 +1,2 @@
+# Keep every partition: the corpus is from 2025, older than the default 7d.
+retention: 0s

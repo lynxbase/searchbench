@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Put a LynxDB binary at ./lynxdb and check the host prereqs (curl, jq, python3).
+#
+# LX_BINARY=<path> copies that binary. Otherwise the release tag LX_REF is
+# cloned and built as LynxDB's releases are, with tools/dist/ldflags.sh, so
+# that `lynxdb version` names the release rather than "dev"; that needs Go at
+# the version of the tag's go.mod (1.27 for v26.12.2.9-stable).
+set -euo pipefail
+cd "$(dirname "$0")"
+
+: "${LX_REF:=v26.12.2.9-stable}"
+: "${LX_REPO:=https://github.com/lynxbase/lynxdb}"
+
+for tool in curl jq python3; do
+    command -v "$tool" >/dev/null || { echo "missing prerequisite: $tool" >&2; exit 1; }
+done
+
+if [[ -n "${LX_BINARY:-}" ]]; then
+    cp "$LX_BINARY" ./lynxdb.tmp
+else
+    command -v go >/dev/null || { echo "missing prerequisite: go (or set LX_BINARY)" >&2; exit 1; }
+    rm -rf lynxdb-src
+    git clone --quiet --depth 1 --branch "$LX_REF" "$LX_REPO" lynxdb-src
+    (cd lynxdb-src && go build -trimpath -ldflags "$(tools/dist/ldflags.sh)" -o ../lynxdb.tmp ./cmd/lynxdb)
+    rm -rf lynxdb-src
+fi
+chmod +x ./lynxdb.tmp
+mv ./lynxdb.tmp ./lynxdb
+./lynxdb version

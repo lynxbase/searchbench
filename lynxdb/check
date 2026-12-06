@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Exit 0 when LynxDB answers on $LX_PORT; non-zero otherwise.
+set -euo pipefail
+: "${LX_PORT:=3100}"
+curl -fsS --max-time 3 "http://127.0.0.1:${LX_PORT}/health" >/dev/null 2>&1

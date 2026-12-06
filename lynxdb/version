@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Print the version of the LynxDB binary; labels results JSON.
+set -euo pipefail
+cd "$(dirname "$0")"
+: "${LX_BIN:=./lynxdb}"
+"$LX_BIN" version 2>/dev/null | jq -r '.version // empty' | grep . || echo unknown

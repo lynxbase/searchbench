@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Start the LynxDB server in the background; idempotent via ./check.
+#
+# lynxdb.yaml changes one default: retention. The corpus is timestamped
+# 2025-09-23 and the default retention of 7d would drop it, partition by
+# partition, once a minute. The OTLP listener (default localhost:4318) is
+# turned off: the benchmark does not use it and it would clash with other
+# servers on the host.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+: "${LX_PORT:=3100}"
+: "${LX_DATA_DIR:=${PWD}/lynxdb-data}"
+: "${LX_BIN:=./lynxdb}"
+
+if ./check >/dev/null 2>&1; then
+    echo "LynxDB already up on :${LX_PORT}"
+    exit 0
+fi
+
+mkdir -p "$LX_DATA_DIR"
+# No setsid: the server stays in the caller's process group, so a harness that
+# is stopped with its group stops the server too.
+nohup "$LX_BIN" server --config lynxdb.yaml --addr "127.0.0.1:${LX_PORT}" \
+    --data-dir "$LX_DATA_DIR" --otlp-http-listen "" >> server.log 2>&1 &
+echo $! > server.pid
+
+for _ in $(seq 1 600); do
+    if ./check >/dev/null 2>&1; then
+        echo "LynxDB up on :${LX_PORT}"
+        exit 0
+    fi
+    kill -0 "$(cat server.pid)" 2>/dev/null || break
+    sleep 0.5
+done
+echo "LynxDB did not become healthy; last lines of server.log:" >&2
+tail -n 20 server.log >&2
+exit 1

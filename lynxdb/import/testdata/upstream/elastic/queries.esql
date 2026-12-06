@@ -1,0 +1,14 @@
+-- Q01 task=count filter=term freq=hi
+FROM otel_logs | WHERE MATCH(Body, "error") | STATS count()
+-- Q02 task=count filter=term freq=lo
+FROM otel_logs | WHERE MATCH(Body, "payment") | STATS count()
+-- Q13 task=count filter=phrase,proximity freq=hi (failed within 2 of order)
+FROM otel_logs | WHERE QSTR("Body:\"failed order\"~2") | STATS count()
+-- Q26 task=count filter=like freq=hi (suffix wildcard %tion)
+FROM otel_logs | WHERE QSTR("Body:*tion") | STATS count()
+-- Q54 task=group_by filter=or freq=hi (key=SeverityText, ordered)
+FROM otel_logs | WHERE MATCH(Body, "error failed", {"operator": "or"}) | STATS cnt = COUNT() BY SeverityText | SORT cnt DESC
+-- Q84 task=join filter=term freq=hi (frontend 'failed' traces that also involve payment)
+FROM otel_logs | WHERE ServiceName == "frontend" AND MATCH(Body, "failed") | LOOKUP JOIN trace_lookup ON TraceId | WHERE has_payment == true | STATS BY TraceId | STATS traces = COUNT(*)
+-- Q88 task=join filter=and freq=hi (failed&order traces that also involve cart)
+FROM otel_logs | WHERE MATCH(Body, "failed order", {"operator": "and"}) | LOOKUP JOIN trace_lookup ON TraceId | WHERE has_cart == true | STATS BY TraceId | STATS traces = COUNT(*)

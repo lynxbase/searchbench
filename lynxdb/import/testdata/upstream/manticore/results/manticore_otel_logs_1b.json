@@ -1,0 +1,95 @@
+{
+    "system": "Manticore",
+    "version": "29.9.0",
+    "os": "Ubuntu 24.04.4 LTS",
+    "date": "2026-09-20",
+    "dataset": "otel_logs_1b",
+    "tags": [
+        "C++",
+        "Manticore",
+        "Lucene-alt"
+    ],
+    "load_time": 12184.462,
+    "data_size": 369135697920,
+    "result": [
+        [
+            1.112,
+            0.239,
+            0.243
+        ],
+        [
+            0.671,
+            0.011,
+            0.01
+        ],
+        [
+            2.339,
+            0.695,
+            0.689
+        ],
+        [
+            2.014,
+            0.425,
+            0.426
+        ],
+        [
+            60,
+            27.666,
+            28.63
+        ],
+        [
+            null,
+            null,
+            null
+        ],
+        [
+            null,
+            null,
+            null
+        ]
+    ],
+    "query_tags": [
+        {
+            "id": "Q01",
+            "task": "count",
+            "filter": "term",
+            "freq": "hi"
+        },
+        {
+            "id": "Q02",
+            "task": "count",
+            "filter": "term",
+            "freq": "lo"
+        },
+        {
+            "id": "Q13",
+            "task": "count",
+            "filter": "phrase,proximity",
+            "freq": "hi"
+        },
+        {
+            "id": "Q26",
+            "task": "count",
+            "filter": "like",
+            "freq": "hi"
+        },
+        {
+            "id": "Q54",
+            "task": "group_by",
+            "filter": "or",
+            "freq": "hi"
+        },
+        {
+            "id": "Q84",
+            "task": "join",
+            "filter": "term",
+            "freq": "hi"
+        },
+        {
+            "id": "Q88",
+            "task": "join",
+            "filter": "and",
+            "freq": "hi"
+        }
+    ]
+}

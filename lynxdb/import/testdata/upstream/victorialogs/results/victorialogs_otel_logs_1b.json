@@ -1,0 +1,96 @@
+{
+    "system": "VictoriaLogs",
+    "version": "1.52.0",
+    "os": "Ubuntu 24.04.4 LTS",
+    "date": "2026-09-18",
+    "dataset": "otel_logs_1b",
+    "tags": [
+        "Go",
+        "VictoriaMetrics",
+        "LogsQL",
+        "REST"
+    ],
+    "load_time": 5565.192,
+    "data_size": 53869102743,
+    "result": [
+        [
+            4.848376,
+            2.682144,
+            2.572909
+        ],
+        [
+            2.203886,
+            0.481178,
+            0.480657
+        ],
+        [
+            null,
+            null,
+            null
+        ],
+        [
+            7.91968,
+            6.82171,
+            6.779142
+        ],
+        [
+            5.660333,
+            3.762113,
+            3.723147
+        ],
+        [
+            null,
+            null,
+            null
+        ],
+        [
+            null,
+            null,
+            null
+        ]
+    ],
+    "query_tags": [
+        {
+            "id": "Q01",
+            "task": "count",
+            "filter": "term",
+            "freq": "hi"
+        },
+        {
+            "id": "Q02",
+            "task": "count",
+            "filter": "term",
+            "freq": "lo"
+        },
+        {
+            "id": "Q13",
+            "task": "count",
+            "filter": "phrase,proximity",
+            "freq": "hi"
+        },
+        {
+            "id": "Q26",
+            "task": "count",
+            "filter": "like",
+            "freq": "hi"
+        },
+        {
+            "id": "Q54",
+            "task": "group_by",
+            "filter": "or",
+            "freq": "hi"
+        },
+        {
+            "id": "Q84",
+            "task": "join",
+            "filter": "term",
+            "freq": "hi"
+        },
+        {
+            "id": "Q88",
+            "task": "join",
+            "filter": "and",
+            "freq": "hi"
+        }
+    ]
+}

@@ -1,0 +1,74 @@
+{
+    "system": "OpenSearch",
+    "version": "3.8.0",
+    "os": "Ubuntu 24.04.4 LTS",
+    "date": "2026-09-07",
+    "dataset": "otel_logs_1b",
+    "tags": [
+        "Java",
+        "Lucene",
+        "OpenSearch",
+        "REST"
+    ],
+    "load_time": 11593.821,
+    "data_size": 146603821835,
+    "result": [
+        [
+            0.179874,
+            0.011928,
+            0.011926
+        ],
+        [
+            0.173468,
+            0.011608,
+            0.011359
+        ],
+        [
+            4.21818,
+            4.086875,
+            2.592865
+        ],
+        [
+            5.528,
+            1.43597,
+            1.429444
+        ],
+        [
+            1.408295,
+            0.87097,
+            0.857963
+        ]
+    ],
+    "query_tags": [
+        {
+            "id": "Q01",
+            "task": "count",
+            "filter": "term",
+            "freq": "hi"
+        },
+        {
+            "id": "Q02",
+            "task": "count",
+            "filter": "term",
+            "freq": "lo"
+        },
+        {
+            "id": "Q13",
+            "task": "count",
+            "filter": "phrase,proximity",
+            "freq": "hi"
+        },
+        {
+            "id": "Q26",
+            "task": "count",
+            "filter": "like",
+            "freq": "hi"
+        },
+        {
+            "id": "Q54",
+            "task": "group_by",
+            "filter": "or",
+            "freq": "hi"
+        }
+    ]
+}

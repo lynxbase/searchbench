@@ -1,0 +1,43 @@
+# A stand-in for the suite declaration at the repository root, with a few of
+# the queries, for the converter's test.
+schema: 1
+
+system:
+  key: lynxdb
+  name: LynxDB
+  language: PPL
+  tags: [Go, column-oriented, search]
+
+suites:
+  - key: searchbench
+    title: SearchBench
+    dataset: OpenTelemetry logs
+    dir: lynxdb
+    command: [./nsop-harness]
+    default-scale: 1b
+    scales:
+      - { key: 1m, rows: 1000000 }
+      - { key: 1b, rows: 1000000000 }   # test rows, not the corpus's
+      - key: 10b
+        rows: 1e10
+    queries:
+      - key: q01
+        title: "-- Q01 task=count filter=term freq=hi"
+        kind: count
+      - key: q02
+        title: -- Q02 task=count filter=term freq=lo
+        kind: count
+      - { key: q13, title: "-- Q13 task=count filter=phrase,proximity freq=hi", kind: count }
+      - key: q26
+        kind: count
+      - key: q54
+        kind: group_by
+      - key: q84
+        kind: join
+      - key: q88
+        kind: join
+    systems:
+      - key: serenedb
+        name: SereneDB
+        language: SQL
+        source: https://github.com/serenedb/searchbench/blob/main/serenedb/queries.sql

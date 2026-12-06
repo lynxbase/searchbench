@@ -1,0 +1,97 @@
+{
+    "system": "Elasticsearch (esql)",
+    "version": "9.5.0",
+    "os": "Ubuntu 24.04.4 LTS",
+    "date": "2026-09-08",
+    "dataset": "otel_logs_1b",
+    "tags": [
+        "Java",
+        "Lucene",
+        "Elasticsearch",
+        "REST",
+        "DSL"
+    ],
+    "load_time": 11911.485,
+    "data_size": 164514773135,
+    "result": [
+        [
+            0.664383,
+            0.033359,
+            0.029721
+        ],
+        [
+            0.603453,
+            0.032133,
+            0.030165
+        ],
+        [
+            1.294457,
+            0.38368,
+            0.312713
+        ],
+        [
+            5.176864,
+            1.536653,
+            1.166701
+        ],
+        [
+            1.571181,
+            0.317158,
+            0.249986
+        ],
+        [
+            60,
+            60,
+            60
+        ],
+        [
+            40.851612,
+            37.454509,
+            36.28803
+        ]
+    ],
+    "query_tags": [
+        {
+            "id": "Q01",
+            "task": "count",
+            "filter": "term",
+            "freq": "hi"
+        },
+        {
+            "id": "Q02",
+            "task": "count",
+            "filter": "term",
+            "freq": "lo"
+        },
+        {
+            "id": "Q13",
+            "task": "count",
+            "filter": "phrase,proximity",
+            "freq": "hi"
+        },
+        {
+            "id": "Q26",
+            "task": "count",
+            "filter": "like",
+            "freq": "hi"
+        },
+        {
+            "id": "Q54",
+            "task": "group_by",
+            "filter": "or",
+            "freq": "hi"
+        },
+        {
+            "id": "Q84",
+            "task": "join",
+            "filter": "term",
+            "freq": "hi"
+        },
+        {
+            "id": "Q88",
+            "task": "join",
+            "filter": "and",
+            "freq": "hi"
+        }
+    ]
+}

@@ -1,0 +1,14 @@
+-- Q01 task=count filter=term freq=hi
+"error" | stats count() as cnt
+-- Q02 task=count filter=term freq=lo
+"payment" | stats count() as cnt
+-- Q13 task=count filter=phrase,proximity freq=hi (failed within 2 of order)
+UNSUPPORTED: match_phrase with slop: LogsQL has no proximity/slop operator
+-- Q26 task=count filter=like freq=hi (suffix wildcard %tion)
+*tion* AND _msg:~"tion([^a-z0-9]|$)" | stats count() as cnt
+-- Q54 task=group_by filter=or freq=hi (key=SeverityText, ordered)
+("error" OR "failed") | stats by (SeverityText) count() as cnt | sort by (cnt) desc | limit 100
+-- Q84 task=join filter=term freq=hi (frontend 'failed' traces that also involve payment)
+UNSUPPORTED: join queries -- LogsQL has no join support
+-- Q88 task=join filter=and freq=hi (failed&order traces that also involve cart)
+UNSUPPORTED: join queries -- LogsQL has no join support

@@ -1,0 +1,14 @@
+-- Q01 task=count filter=term freq=hi
+SELECT COUNT(*) FROM otel_logs WHERE MATCH('@body error')
+-- Q02 task=count filter=term freq=lo
+SELECT COUNT(*) FROM otel_logs WHERE MATCH('@body payment')
+-- Q13 task=count filter=phrase,proximity freq=hi (failed within 2 of order)
+SELECT COUNT(*) FROM otel_logs WHERE MATCH('@body "failed order"~3')
+-- Q26 task=count filter=like freq=hi (suffix wildcard %tion)
+SELECT COUNT(*) FROM otel_logs WHERE MATCH('@body *tion')
+-- Q54 task=group_by filter=or freq=hi (key=SeverityText, ordered)
+SELECT severitytext AS gk, COUNT(*) AS cnt FROM otel_logs WHERE MATCH('@body error | failed') GROUP BY gk ORDER BY cnt DESC OPTION accurate_aggregation=1
+-- Q84 task=join filter=term freq=hi (frontend 'failed' traces that also involve payment)
+UNSUPPORTED: join -- Manticore has no same-table self-join; the count(DISTINCT TraceId) self-join is not expressible over one table
+-- Q88 task=join filter=and freq=hi (failed&order traces that also involve cart)
+UNSUPPORTED: join -- Manticore has no same-table self-join; the count(DISTINCT TraceId) self-join is not expressible over one table

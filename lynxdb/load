@@ -40,7 +40,7 @@ curl -fsS -X PUT -H 'Content-Type: application/json' --data-binary @index.json \
 echo "==> ingesting ${#parquet[@]} file(s)"
 "$LX_PYTHON" ingest.py --url "$URL" --index otel_logs ${LX_LOAD_WORKERS:+--workers "$LX_LOAD_WORKERS"} \
     "${parquet[@]}" | tee ingest.out
-expected=$(tail -n 1 ingest.out | jq '.rows')
+expected=$(tail -n 1 ingest.out | jq '.file_rows')
 rm -f ingest.out
 
 # Listing the partitions flushes what the index still holds in memory, as

@@ -395,7 +395,7 @@ def main():
                       f"server's retention); they were not stored")
     for e in errors:
         print(f"[ingest] ERROR {e}", file=sys.stderr)
-    print(json.dumps({"rows": total, **done}), flush=True)
+    print(json.dumps({**done, "file_rows": total}), flush=True)
     return 1 if errors else 0
 
 

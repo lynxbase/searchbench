@@ -47,10 +47,11 @@ import ingest  # noqa: E402
 DATASETS = {"1m": "otel_logs_1m", "1b": "otel_logs_1b", "10b": "otel_logs_10b"}
 PARTS = {"1m": 1, "1b": 1, "10b": 10}
 HOT_TRIES = 2
-# Disk the index takes at its peak, per row: 30 bytes of index (27.6 to 29.5
-# measured at 1m and 8m) and as much again while a merge rewrites the parts
-# of the partition; all of a scale's rows are in one daily partition.
-PEAK_BYTES_PER_ROW = 60
+# Disk the index takes at its peak, per row: 33 bytes of index as the load
+# leaves it (29.2 at 1m, 33.0 at 8M rows, measured) and about as much again
+# while the background merge of the whole partition writes its copy (46.6 at
+# 8M rows, mid-merge); all of a scale's rows are in one daily partition.
+PEAK_BYTES_PER_ROW = 70
 DISK_MARGIN = 1 << 30
 # Seconds a restart and the stop after a query may take, beyond the caps.
 QUERY_MARGIN = 120

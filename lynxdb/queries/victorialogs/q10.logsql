@@ -1,0 +1,1 @@
+seq("place", "order") | stats count() as cnt

@@ -1,0 +1,1 @@
+source=otel_logs | where match_phrase(Body, 'failed order', slop=2) | stats count()

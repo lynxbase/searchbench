@@ -1,0 +1,1 @@
+("failed" AND "charge" AND "card" AND "cache") | stats count() as cnt

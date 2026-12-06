@@ -1,0 +1,117 @@
+# nsop.yaml: the suite that nsop runs on LynxDB in this repository.
+# github.com/lynxbase/nsop, docs/suites.md, describes every key.
+#
+# SearchBench's log-search subset: the 67 of its 92 queries that count,
+# group and list recent log lines by term, phrase, proximity, prefix, LIKE,
+# regular expression, negation and time window, and the 9 trace joins. Left
+# out are the 22 top_k queries (BM25 relevance) and the 5 others with a fuzzy
+# filter. lynxdb/README.md lists all 92.
+
+schema: 1
+
+system:
+  key: lynxdb
+  name: LynxDB
+  language: PPL
+  tags: [Go, column-oriented, search, PPL]
+
+suites:
+  - key: searchbench
+    title: SearchBench
+    dataset: OpenTelemetry log records
+    methodology: https://github.com/serenedb/searchbench
+    dir: lynxdb
+    command: [./nsop-harness]
+    timeout: 12h
+    default-scale: 1b
+    settings: "retention 0s; index sorted by ServiceName; loaded by Parquet row group, then compacted"
+
+    scales:
+      - { key: 1m, rows: 1000000 }
+      - { key: 1b, rows: 1000000000 }
+      - { key: 10b, rows: 10000000000 }
+
+    queries:
+    # BEGIN queries, written by lynxdb/generate-queries.py
+      - { key: q01, title: "task=count filter=term freq=hi", kind: count }
+      - { key: q02, title: "task=count filter=term freq=lo", kind: count }
+      - { key: q03, title: "task=count filter=and freq=hi (AND, 2 tokens)", kind: count }
+      - { key: q04, title: "task=count filter=and freq=hi (AND, 4 tokens)", kind: count }
+      - { key: q05, title: "task=count filter=and freq=lo (AND, 8 tokens)", kind: count }
+      - { key: q06, title: "task=count filter=or freq=hi (OR, 2 tokens)", kind: count }
+      - { key: q07, title: "task=count filter=or freq=hi (OR, 4 tokens)", kind: count }
+      - { key: q08, title: "task=count filter=or freq=mid (OR, 8 tokens)", kind: count }
+      - { key: q09, title: "task=count filter=or,minmatch freq=hi (>=2 of 4)", kind: count }
+      - { key: q10, title: "task=count filter=phrase freq=mid (phrase, 2 tokens)", kind: count }
+      - { key: q11, title: "task=count filter=phrase freq=mid (phrase, 4 tokens)", kind: count }
+      - { key: q12, title: "task=count filter=phrase freq=lo (phrase, 8 tokens)", kind: count }
+      - { key: q13, title: "task=count filter=phrase,proximity freq=hi (failed within 2 of order)", kind: count }
+      - { key: q14, title: "task=count filter=phrase,or freq=hi (phrase OR term)", kind: count }
+      - { key: q15, title: "task=count filter=phrase,and freq=mid (phrase AND term)", kind: count }
+      - { key: q16, title: "task=count filter=regexp freq=hi (charg.*)", kind: count }
+      - { key: q17, title: "task=count filter=regexp freq=hi (ord.*)", kind: count }
+      - { key: q18, title: "task=count filter=regexp freq=mid (conn.*)", kind: count }
+      - { key: q19, title: "task=count filter=regexp freq=hi (single-char wildcard mid: c.che -> cache)", kind: count }
+      - { key: q20, title: "task=count filter=prefix freq=mid (conn)", kind: count }
+      - { key: q21, title: "task=count filter=prefix freq=hi (charg)", kind: count }
+      - { key: q25, title: "task=count filter=like freq=mid (prefix wildcard conn%)", kind: count }
+      - { key: q26, title: "task=count filter=like freq=hi (suffix wildcard %tion)", kind: count }
+      - { key: q27, title: "task=count filter=like freq=mid (middle wildcard %nnec%)", kind: count }
+      - { key: q28, title: "task=count filter=and,negation freq=hi (error but NOT cache)", kind: count }
+      - { key: q29, title: "task=count filter=or,negation freq=hi (error/failed, excluding charge)", kind: count }
+      - { key: q30, title: "task=count filter=term,window freq=hi (term + Timestamp BETWEEN 6h)", kind: count }
+      - { key: q31, title: "task=count filter=and,window freq=hi (term + service + Timestamp BETWEEN 6h)", kind: count }
+      - { key: q32, title: "task=count filter=or,window freq=mid (8-token OR within a BETWEEN 6h window)", kind: count }
+      - { key: q54, title: "task=group_by filter=or freq=hi (key=SeverityText, ordered)", kind: group_by }
+      - { key: q55, title: "task=group_by filter=term freq=hi (key=SeverityText, ordered)", kind: group_by }
+      - { key: q56, title: "task=group_by filter=and freq=hi (key=SeverityText, NO order by)", kind: group_by }
+      - { key: q57, title: "task=group_by filter=or freq=hi (key=ScopeName, top 20 ordered)", kind: group_by }
+      - { key: q58, title: "task=group_by filter=regexp freq=hi (key=ScopeName)", kind: group_by }
+      - { key: q60, title: "task=group_by filter=or freq=hi (key=ScopeName, NO order by)", kind: group_by }
+      - { key: q61, title: "task=group_by filter=term freq=hi (key=minute)", kind: group_by }
+      - { key: q62, title: "task=group_by filter=and freq=hi (key=minute)", kind: group_by }
+      - { key: q63, title: "task=group_by filter=phrase freq=mid (key=minute)", kind: group_by }
+      - { key: q64, title: "task=group_by filter=or freq=hi (key=minute)", kind: group_by }
+      - { key: q65, title: "task=group_by filter=term freq=hi (key=minute, NO order by)", kind: group_by }
+      - { key: q66, title: "task=group_by filter=and freq=hi (key=SeverityText, Body term + indexed service)", kind: group_by }
+      - { key: q67, title: "task=group_by filter=or freq=hi (two keys: SeverityText, ScopeName)", kind: group_by }
+      - { key: q68, title: "task=recent filter=and,window freq=hi (recent failed-order logs from checkout)", kind: recent }
+      - { key: q69, title: "task=recent filter=or,window freq=hi (recent error/failed/charge, severity>=warn)", kind: recent }
+      - { key: q70, title: "task=recent filter=term,window freq=hi (recent error logs in a 6h window)", kind: recent }
+      - { key: q71, title: "task=recent filter=phrase,window freq=mid (recent 'failed to place order')", kind: recent }
+      - { key: q72, title: "task=recent filter=and,window freq=hi (recent payment charges)", kind: recent }
+      - { key: q73, title: "task=recent filter=window (pure time-series tail: recent cart logs, no text search)", kind: recent }
+      - { key: q74, title: "task=recent filter=regexp,window freq=hi (recent charg* logs in a 6h window)", kind: recent }
+      - { key: q75, title: "task=recent filter=or,window freq=mid (recent connection/request/conversion logs)", kind: recent }
+      - { key: q76, title: "task=recent filter=and,window freq=hi (checkout failed&order, NO order by)", kind: recent }
+      - { key: q77, title: "task=recent filter=or,window freq=hi (error/failed/charge sev>=warn, NO order by)", kind: recent }
+      - { key: q78, title: "task=recent filter=term,window freq=hi (error 6h, NO order by)", kind: recent }
+      - { key: q79, title: "task=recent filter=phrase,window freq=mid (failed to place order 6h, NO order by)", kind: recent }
+      - { key: q80, title: "task=recent filter=and,window freq=hi (payment charges, NO order by)", kind: recent }
+      - { key: q81, title: "task=recent filter=window (cart tail, NO order by, no text search)", kind: recent }
+      - { key: q82, title: "task=recent filter=regexp,window freq=hi (charg.* 6h, NO order by)", kind: recent }
+      - { key: q83, title: "task=recent filter=or,window freq=mid (connection/request/conversion, NO order by)", kind: recent }
+      - { key: q84, title: "task=join filter=term freq=hi (frontend 'failed' traces that also involve payment)", kind: join }
+      - { key: q85, title: "task=join filter=or freq=hi", kind: join }
+      - { key: q86, title: "task=join filter=phrase freq=mid", kind: join }
+      - { key: q87, title: "task=join filter=regexp freq=hi", kind: join }
+      - { key: q88, title: "task=join filter=and freq=hi (failed&order traces that also involve cart)", kind: join }
+      - { key: q89, title: "task=join filter=or freq=mid", kind: join }
+      - { key: q90, title: "task=join filter=and freq=hi", kind: join }
+      - { key: q91, title: "task=join filter=term freq=hi", kind: join }
+      - { key: q92, title: "task=join filter=prefix freq=hi", kind: join }
+    # END queries
+
+    systems:
+      - key: clickhouse
+        name: ClickHouse
+        language: SQL
+        source: https://github.com/serenedb/searchbench/blob/main/clickhouse/queries.sql
+      - key: serenedb
+        name: SereneDB
+        language: SQL
+        source: https://github.com/serenedb/searchbench/blob/main/serenedb/queries.sql
+      - key: victorialogs
+        name: VictoriaLogs
+        language: LogsQL
+        source: https://github.com/serenedb/searchbench/blob/main/victorialogs/queries.logsql

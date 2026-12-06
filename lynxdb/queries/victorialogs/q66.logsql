@@ -1,0 +1,1 @@
+"failed" AND ServiceName:=frontend | stats by (SeverityText) count() as cnt | sort by (cnt) desc | limit 100

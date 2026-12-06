@@ -1,0 +1,1 @@
+(("error" AND "failed") OR ("error" AND "charge") OR ("error" AND "cache") OR ("failed" AND "charge") OR ("failed" AND "cache") OR ("charge" AND "cache")) | stats count() as cnt

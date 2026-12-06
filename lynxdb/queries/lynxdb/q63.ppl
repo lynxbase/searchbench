@@ -1,0 +1,1 @@
+source=otel_logs Body="failed to place order" | stats count() as cnt by span(_time, 1m) as minute | sort minute

@@ -1,0 +1,1 @@
+"error" AND -("cache") | stats count() as cnt

@@ -1,0 +1,1 @@
+SELECT count() FROM otel_logs WHERE (hasAllTokens(Body, ['error', 'failed']) OR hasAllTokens(Body, ['error', 'charge']) OR hasAllTokens(Body, ['error', 'cache']) OR hasAllTokens(Body, ['failed', 'charge']) OR hasAllTokens(Body, ['failed', 'cache']) OR hasAllTokens(Body, ['charge', 'cache']));

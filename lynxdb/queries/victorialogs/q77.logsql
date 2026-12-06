@@ -1,0 +1,1 @@
+("error" OR "failed" OR "charge") AND SeverityNumber:>=13 AND _time:[2025-09-23T00:00:00Z, 2025-09-23T00:30:00Z] | limit 100 | fields _time,ServiceName,SeverityText,_msg

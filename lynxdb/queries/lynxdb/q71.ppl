@@ -1,0 +1,1 @@
+source=otel_logs Body="failed to place order" | where _time >= '2025-09-23 00:00:00' and _time <= '2025-09-23 06:00:00' | sort - _time | head 100 | fields Timestamp, ServiceName, SeverityText, Body

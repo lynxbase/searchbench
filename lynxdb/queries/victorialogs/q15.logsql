@@ -1,0 +1,1 @@
+seq("failed", "to", "place", "order") AND "charge" | stats count() as cnt

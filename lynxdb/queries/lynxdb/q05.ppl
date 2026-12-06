@@ -1,0 +1,1 @@
+source=otel_logs Body=failed Body=send Body=order Body=confirmation Body=email Body=service Body=expected Body=post | stats count()

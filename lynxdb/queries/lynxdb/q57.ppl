@@ -1,0 +1,1 @@
+source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by ScopeName | sort - cnt | head 20

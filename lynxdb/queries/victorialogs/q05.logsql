@@ -1,0 +1,1 @@
+("failed" AND "send" AND "order" AND "confirmation" AND "email" AND "service" AND "expected" AND "post") | stats count() as cnt

@@ -1,0 +1,1 @@
+*nnec* AND _msg:~"nnec" | stats count() as cnt

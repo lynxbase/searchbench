@@ -1,0 +1,1 @@
+SELECT count() FROM otel_logs WHERE hasAnyTokens(Body, ['payment', 'exception', 'refused', 'send', 'confirmation', 'email', 'expected', 'deadline']) AND Timestamp BETWEEN '2025-09-23 00:00:00' AND '2025-09-23 06:00:00';

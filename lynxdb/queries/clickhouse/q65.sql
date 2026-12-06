@@ -1,0 +1,1 @@
+SELECT toStartOfMinute(Timestamp) AS minute, count() AS cnt FROM otel_logs WHERE hasToken(Body, 'error') GROUP BY minute;

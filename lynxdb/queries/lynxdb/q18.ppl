@@ -1,0 +1,1 @@
+source=otel_logs | where query_string(['Body'], '/conn.*/') | stats count()

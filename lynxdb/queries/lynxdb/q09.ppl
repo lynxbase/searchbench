@@ -1,0 +1,1 @@
+source=otel_logs | where match(Body, 'error failed charge cache', minimum_should_match=2) | stats count()

@@ -1,0 +1,1 @@
+("payment" OR "exception" OR "refused" OR "send" OR "confirmation" OR "email" OR "expected" OR "deadline") | stats count() as cnt

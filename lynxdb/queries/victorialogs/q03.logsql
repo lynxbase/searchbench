@@ -1,0 +1,1 @@
+("failed" AND "order") | stats count() as cnt

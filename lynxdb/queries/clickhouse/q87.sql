@@ -1,0 +1,1 @@
+SELECT count(DISTINCT a.TraceId) FROM otel_logs a JOIN otel_logs b ON a.TraceId = b.TraceId WHERE a.TraceId != '' AND position(lower(a.Body), 'charg') > 0 AND arrayExists(x -> match(x, '^charg.*$'), tokens(lower(a.Body), 'splitByNonAlpha')) AND b.ServiceName = 'frontend';

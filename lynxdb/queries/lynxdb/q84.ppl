@@ -1,0 +1,1 @@
+source=otel_logs Body=failed | where TraceId != '' and ServiceName = 'frontend' | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'payment' | stats count() by TraceId ] | stats count()

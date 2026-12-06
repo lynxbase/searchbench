@@ -1,0 +1,1 @@
+source=otel_logs Body=failed Body=charge Body=card Body=cache | stats count()

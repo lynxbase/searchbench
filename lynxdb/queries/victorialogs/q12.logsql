@@ -1,0 +1,1 @@
+seq("post", "to", "email", "service", "expected", "200", "got", "500") | stats count() as cnt

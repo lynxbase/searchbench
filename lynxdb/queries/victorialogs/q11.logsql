@@ -1,0 +1,1 @@
+seq("failed", "to", "place", "order") | stats count() as cnt

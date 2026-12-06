@@ -1,0 +1,1 @@
+SELECT ScopeName, count() AS cnt FROM otel_logs WHERE position(lower(Body), 'charg') > 0 AND arrayExists(x -> match(x, '^charg.*$'), tokens(lower(Body), 'splitByNonAlpha')) GROUP BY ScopeName ORDER BY cnt DESC LIMIT 20;

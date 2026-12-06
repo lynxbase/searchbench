@@ -1,0 +1,1 @@
+source=otel_logs Body=error NOT Body=cache | stats count()

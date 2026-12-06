@@ -1,0 +1,1 @@
+SELECT count(*) FROM (SELECT DISTINCT TraceId FROM otel_logs_idx WHERE TraceId <> '' AND Body @@ ts_phrase('failed', 'to', 'place', 'order')) a WHERE EXISTS (SELECT 1 FROM otel_logs_idx b WHERE b.TraceId = a.TraceId AND b.ServiceName = 'payment');

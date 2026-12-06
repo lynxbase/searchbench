@@ -1,0 +1,1 @@
+*che* AND _msg:~"(^|[^a-z0-9])c.che([^a-z0-9]|$)" | stats count() as cnt

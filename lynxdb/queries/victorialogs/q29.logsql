@@ -1,0 +1,1 @@
+("error" OR "failed") AND -("charge") | stats count() as cnt

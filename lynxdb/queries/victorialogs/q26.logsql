@@ -1,0 +1,1 @@
+*tion* AND _msg:~"tion([^a-z0-9]|$)" | stats count() as cnt

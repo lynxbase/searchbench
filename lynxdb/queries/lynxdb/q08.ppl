@@ -1,0 +1,1 @@
+source=otel_logs (Body=payment OR Body=exception OR Body=refused OR Body=send OR Body=confirmation OR Body=email OR Body=expected OR Body=deadline) | stats count()

@@ -1,0 +1,1 @@
+source=otel_logs Body=charge | stats count() as cnt by SeverityText | sort - cnt

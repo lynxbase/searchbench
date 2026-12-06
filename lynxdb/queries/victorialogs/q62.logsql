@@ -1,0 +1,1 @@
+("failed" AND "order") | stats by (_time:1m) count() as cnt | sort by (_time)

@@ -1,0 +1,1 @@
+source=otel_logs Body=error | stats count() as cnt by span(_time, 1m) as minute

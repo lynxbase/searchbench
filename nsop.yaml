@@ -4,8 +4,9 @@
 # SearchBench's log-search subset: the 67 of its 92 queries that count,
 # group and list recent log lines by term, phrase, proximity, prefix, LIKE,
 # regular expression, negation and time window, or join traces. Left
-# out are the 21 top_k queries (BM25 relevance) and the 4 other queries with
-# a fuzzy filter. lynxdb/README.md lists all 92.
+# out are the 21 top_k queries (BM25 relevance, which LynxDB does not
+# compute) and the 4 other queries with a fuzzy filter (fuzzy matching is
+# outside the subset). lynxdb/README.md lists all 92.
 
 schema: 1
 

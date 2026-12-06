@@ -52,11 +52,11 @@ source=otel_logs Body=conn* | stats count()
 -- Q21 task=count filter=prefix freq=hi (charg)
 source=otel_logs Body=charg* | stats count()
 -- Q22 task=count filter=fuzzy freq=mid (levenshtein distance 1)
-UNSUPPORTED: fuzzy matching -- outside the log-search subset (edit distance)
+UNSUPPORTED: fuzzy matching -- outside the log-search subset this adapter covers
 -- Q23 task=count filter=fuzzy freq=mid (levenshtein distance 2)
-UNSUPPORTED: fuzzy matching -- outside the log-search subset (edit distance)
+UNSUPPORTED: fuzzy matching -- outside the log-search subset this adapter covers
 -- Q24 task=count filter=fuzzy,prefix freq=mid (levenshtein-2 AND prefix, same 'conn' root)
-UNSUPPORTED: fuzzy matching -- outside the log-search subset (edit distance)
+UNSUPPORTED: fuzzy matching -- outside the log-search subset this adapter covers
 -- Q25 task=count filter=like freq=mid (prefix wildcard conn%)
 source=otel_logs Body=conn* | stats count()
 -- Q26 task=count filter=like freq=hi (suffix wildcard %tion)
@@ -126,7 +126,7 @@ source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by ScopeName
 -- Q58 task=group_by filter=regexp freq=hi (key=ScopeName)
 source=otel_logs | where query_string(['Body'], '/charg.*/') | stats count() as cnt by ScopeName | sort - cnt | head 20 | fields ScopeName, cnt
 -- Q59 task=group_by filter=fuzzy freq=mid (key=ScopeName)
-UNSUPPORTED: fuzzy matching -- outside the log-search subset (edit distance)
+UNSUPPORTED: fuzzy matching -- outside the log-search subset this adapter covers
 -- Q60 task=group_by filter=or freq=hi (key=ScopeName, NO order by)
 source=otel_logs (Body=error OR Body=failed) | stats count() as cnt by ScopeName | fields ScopeName, cnt
 -- Q61 task=group_by filter=term freq=hi (key=minute)

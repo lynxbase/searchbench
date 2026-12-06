@@ -18,13 +18,13 @@ system:
 suites:
   - key: searchbench
     title: SearchBench
-    dataset: OpenTelemetry log records
-    methodology: https://github.com/serenedb/searchbench
+    dataset: OpenTelemetry logs; log-search subset, 67 of 92 queries
+    methodology: https://github.com/lynxbase/searchbench/blob/feat/lynxdb-nsop-suite/lynxdb/README.md
     dir: lynxdb
     command: [./nsop-harness]
     timeout: 12h
     default-scale: 1b
-    settings: "retention 0s; index sorted by ServiceName; loaded by Parquet row group, then compacted"
+    settings: "retention: 0s (lynxdb.yaml); index otel_logs with sort_key [ServiceName] (index.json); OTLP listener off"
 
     scales:
       - { key: 1m, rows: 1000000 }

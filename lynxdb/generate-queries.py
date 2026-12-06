@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Write the query texts of the nsop suite from the repository's query files.
 
-  generate.py           write lynxdb/queries/<system>/qNN.<ext> and the query
-                        list of nsop.yaml
-  generate.py --check   change nothing; exit 1 when a file is not current
+  generate-queries.py        write lynxdb/queries/<system>/qNN.<ext>, the query
+                        list of nsop.yaml and its dataset line
+  generate-queries.py --check   change nothing; exit 1 when a file is not current
 
 The suite holds the queries that lynxdb/queries.ppl answers (every line that
 is not UNSUPPORTED), keyed qNN by the number of their tag line. For each
@@ -67,6 +67,11 @@ def wanted():
         lines.append(f'      - {{ key: {k}, title: "{title}", kind: {kind} }}\n')
     with open(NSOP_YAML, encoding="utf-8") as f:
         yaml = f.read()
+    # The site shows the dataset under the suite's title: it says the suite
+    # is a subset.
+    yaml, n = re.subn(r"(?m)^(    dataset: ).*$",
+                      rf"\g<1>OpenTelemetry logs; log-search subset, {len(keys)} of {len(own)} queries", yaml)
+    assert n == 1, "nsop.yaml: no dataset line"
     start, end = yaml.index(BEGIN) + len(BEGIN), yaml.index(END)
     files[NSOP_YAML] = yaml[:start] + "".join(lines) + yaml[end:]
     return files

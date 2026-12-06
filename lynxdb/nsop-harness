@@ -148,7 +148,8 @@ class Harness:
         for line in tail:
             if re.search(r"fatal error|panic:|out of memory", line):
                 return f"the server (pid {pid}) exited: {line.strip()[:300]}"
-        return f"the server (pid {pid}) exited during the try; no OOM kill in the kernel log"
+        seen = "no OOM kill in the kernel log" if kernel else "the kernel log (dmesg) could not be read"
+        return f"the server (pid {pid}) exited during the try; {seen}"
 
     def drop_caches(self):
         """Drop the OS page cache; say so loudly when it cannot. Root writes

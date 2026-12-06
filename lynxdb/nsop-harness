@@ -303,7 +303,7 @@ class Harness:
         self.stop()
         self.drop_caches()
         self.start()
-        errors, last, rows, capped = [], None, None, None
+        errors, crashes, last, rows, capped = [], [], None, None, None
         for i in range(1 + HOT_TRIES):
             cap = self.cold_cap if i == 0 else self.cap
             self.env["LX_QUERY_TIMEOUT"] = f"{cap:g}"
@@ -318,7 +318,7 @@ class Harness:
                     # hot in its memory.
                     why = self.why_dead(pid)
                     log(f"{key} try {i + 1}: {why}; starting the server again")
-                    self.notes.append(f"{key}: {why} in try {i + 1}; the server was started again.")
+                    crashes.append(f"try {i + 1}: {why}")
                     self.started = False
                     self.start()
                 if why == "cap":
@@ -328,9 +328,12 @@ class Harness:
                 else:
                     last, rows = out, n
             (entry["cold"] if i == 0 else entry["hot"]).append(round(t, 6) if t is not None else None)
+        if crashes:
+            # Said also when a later try succeeded on the restarted server.
+            entry["error"] = ("; ".join(crashes) + "; the server was started again")[:500]
         if last is None:
-            entry["error"] = (f"timed out: every try hit the cap of {capped:g} s" if capped is not None
-                              else errors[-1][:500] if errors else "no try succeeded")
+            entry.setdefault("error", f"timed out: every try hit the cap of {capped:g} s" if capped is not None
+                             else errors[-1][:500] if errors else "no try succeeded")
         else:
             entry["answer"] = {"rows": rows}
             ref = (self.reference or {}).get(key)
@@ -347,7 +350,8 @@ class Harness:
         def fmt(v):
             return "null" if v is None else f"{v:.3f}"
         log(f"{key}: cold {fmt(entry['cold'][0])}, hot {' '.join(fmt(v) for v in entry['hot'])}"
-            + (f", {rows} rows" if last is not None else f", {entry['error']}")
+            + (f", {rows} rows" if last is not None else "")
+            + (f", {entry['error']}" if "error" in entry else "")
             + (f", {entry['answer']['check']}" if "check" in entry.get("answer", {}) else ""))
 
 

@@ -4,7 +4,7 @@
 `<engine>/results/<engine>_otel_logs_<scale>.json` in
 [serenedb/searchbench](https://github.com/serenedb/searchbench), into result
 directories that `nsop suite import` stores next to LynxDB's own results. It
-needs Python 3 and nothing else.
+needs Python 3 and git.
 
 ```bash
 git clone https://github.com/serenedb/searchbench /tmp/searchbench-upstream
@@ -42,8 +42,9 @@ caps; a newly published run with other caps needs its line there.
 
 Every result records the machine all published results ran on, as the
 environment named `32vcpu-128gb` (32 cores, 128 GiB, linux/amd64, note "GCP
-n2-standard-32, 3 TB pd-ssd"), with the file's URL on GitHub, the licence
-Apache-2.0 and the engine's directory as the scripts.
+n2-standard-32, 3 TB pd-ssd"), the licence Apache-2.0, and links to the file and
+to the engine's directory on GitHub at the commit of the checkout. The checkout
+must be a git checkout without local changes to the files read.
 
 Test, without network:
 

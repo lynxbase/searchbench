@@ -105,8 +105,9 @@ class ConvertTest(unittest.TestCase):
             "os": "linux", "osVersion": "Ubuntu 24.04.4 LTS", "note": "GCP n2-standard-32, 3 TB pd-ssd"})
         self.assertEqual(r["source"], {
             "kind": "import", "format": "nsop",
-            "url": "https://github.com/serenedb/searchbench/blob/main/clickhouse/results/clickhouse_otel_logs_10b.json",
-            "scripts": "https://github.com/serenedb/searchbench/tree/main/clickhouse",
+            "url": "https://github.com/serenedb/searchbench/blob/%s/clickhouse/results/clickhouse_otel_logs_10b.json"
+                   % self.commit,
+            "scripts": "https://github.com/serenedb/searchbench/tree/%s/clickhouse" % self.commit,
             "license": "Apache-2.0", "original": "original.json"})
         self.assertEqual(r["load"], {"seconds": 4054.769})
         self.assertEqual(r["storage"], {"bytes": 1801826790194})
@@ -160,6 +161,18 @@ class ConvertTest(unittest.TestCase):
                 self.assertEqual(str(e.exception), want)
             finally:
                 shutil.rmtree(tmp)
+
+    def test_local_changes_are_refused(self):
+        tmp = tempfile.mkdtemp(prefix="searchbench-convert-")
+        try:
+            root, _ = checkout(tmp)
+            rel = FILES["victorialogs-1b"]
+            set_row(root, rel, "Q01", [1.5, 0.1, 0.1])
+            out = os.path.join(tmp, "out")
+            self.assertEqual(convert.main(["--declaration", DECLARATION, "--out", out, os.path.join(root, rel)]), 1)
+            self.assertFalse(os.path.exists(out))
+        finally:
+            shutil.rmtree(tmp)
 
     def test_query_without_a_row(self):
         q = self.queries("opensearch-1b")

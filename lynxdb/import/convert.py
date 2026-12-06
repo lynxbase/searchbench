@@ -32,6 +32,9 @@ MAPPING
 * load_time and data_size come from the engine's load record
   (results/load/<dataset>[.<build>].json), which upstream treats as the
   source of truth, else from the result file.
+* source.url and source.scripts link to the file and the engine's directory
+  at the commit of the checkout the files are read from, which must have no
+  local changes to them.
 * The environment is the machine class all published results ran on (GCP
   n2-standard-32: 32 vCPUs, 128 GB, 3 TB pd-ssd), named 32vcpu-128gb with no
   machine type, so that nsop compares the systems with LynxDB's results
@@ -46,6 +49,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 
 GITHUB = "https://github.com/serenedb/searchbench"
@@ -357,6 +361,23 @@ def convert_query(key, row, tries, system, reason):
     return q
 
 
+def git(root, *args):
+    p = subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True)
+    if p.returncode != 0:
+        raise Error("git %s in %s: %s" % (" ".join(args), root, p.stderr.strip()))
+    return p.stdout.strip()
+
+
+def checkout_commit(root, paths):
+    """The commit of the git checkout at root, whose files `paths` must be as committed."""
+    if os.path.realpath(git(root, "rev-parse", "--show-toplevel")) != os.path.realpath(root):
+        raise Error("%s is not the top directory of a git checkout" % root)
+    changed = git(root, "status", "--porcelain", "--", *paths)
+    if changed:
+        raise Error("the checkout has local changes to the files read:\n%s" % changed)
+    return git(root, "rev-parse", "HEAD")
+
+
 def convert(path, root, queries, scales, repo, suite_key):
     """The result.json of published file `path` of a checkout at `root`."""
     with open(path, "rb") as fh:
@@ -396,6 +417,7 @@ def convert(path, root, queries, scales, repo, suite_key):
     qfile = queries_file(engine_dir, base)
     reasons = unsupported_reasons(qfile)
     load_path, record = load_record(engine_dir, d["dataset"], variant_of(base, d["dataset"]))
+    commit = checkout_commit(root, [p for p in (path, qfile, load_path) if p])
 
     result = {
         "schema": 1,
@@ -419,8 +441,8 @@ def convert(path, root, queries, scales, repo, suite_key):
     result["source"] = {
         "kind": "import",
         "format": "nsop",
-        "url": GITHUB + "/blob/main/" + rel,
-        "scripts": GITHUB + "/tree/main/" + parts[0],
+        "url": "%s/blob/%s/%s" % (GITHUB, commit, rel),
+        "scripts": "%s/tree/%s/%s" % (GITHUB, commit, parts[0]),
         "license": LICENSE,
         "original": "original.json",
     }
@@ -438,8 +460,8 @@ def convert(path, root, queries, scales, repo, suite_key):
         result["storage"] = {"bytes": data_size}
     notes = []
     if record is not None and (record.get("load_time"), record.get("data_size")) != (d.get("load_time"), d.get("data_size")):
-        notes.append("Load time and data size from %s/blob/main/%s, which differs from the result file."
-                     % (GITHUB, os.path.relpath(load_path, root).replace(os.sep, "/")))
+        notes.append("Load time and data size from %s/blob/%s/%s, which differs from the result file."
+                     % (GITHUB, commit, os.path.relpath(load_path, root).replace(os.sep, "/")))
 
     result["queries"] = [convert_query(k, by_id.get(k.upper()), tries_by_id.get(k.upper()), name,
                                        reasons.get(k.upper())) for k in queries]

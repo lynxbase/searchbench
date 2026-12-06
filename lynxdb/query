@@ -12,6 +12,11 @@
 set -euo pipefail
 
 : "${LX_PORT:=3100}"
+# Rows the server may return. Its default, query.default_result_limit, is
+# 1000, and an answer cut at the limit says only has_more: true. The workload
+# returns at most 100 rows; an answer that reaches the limit or has more
+# fails the try rather than being timed as an answer.
+: "${LX_RESULT_LIMIT:=50000}"
 # curl gives up after LX_QUERY_TIMEOUT seconds, the larger of the driver's caps,
 # and exits 124 as timeout(1) does, so that the driver records the cap where it
 # has no timeout(1), as on macOS. Hanging up cancels the query on the server.
@@ -30,7 +35,8 @@ fi
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 rc=0
-meta=$(jq -nc --arg q "$q" --argjson wait "$(( LX_QUERY_TIMEOUT + 60 ))" '{q: $q, wait: $wait}' \
+meta=$(jq -nc --arg q "$q" --argjson wait "$(( LX_QUERY_TIMEOUT + 60 ))" --argjson limit "$LX_RESULT_LIMIT" \
+        '{q: $q, wait: $wait, limit: $limit}' \
     | curl -sS -o "$out" -w '%{http_code} %{time_total}' --max-time "$LX_QUERY_TIMEOUT" \
         -X POST -H 'Content-Type: application/json' --data-binary @- \
         "http://127.0.0.1:${LX_PORT}/api/v1/query") || rc=$?
@@ -43,6 +49,12 @@ code=${meta%% *}
 rt=${meta##* }
 if [[ "$code" != 200 ]]; then
     echo "HTTP ${code}: $(head -c 2000 "$out")" >&2
+    exit 1
+fi
+
+n=$(jq '.data.rows // .data.events | length' "$out")
+if [[ "$(jq '.data.has_more // false' "$out")" == true || $n -ge $LX_RESULT_LIMIT ]]; then
+    echo "answer cut at ${n} rows (limit ${LX_RESULT_LIMIT}, has_more $(jq '.data.has_more // false' "$out"))" >&2
     exit 1
 fi
 

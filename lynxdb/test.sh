@@ -85,4 +85,15 @@ for b in bad:
     print("  " + b)
 sys.exit(1 if bad or result.get("status") != "ok" else 0)
 EOF
+echo "==> an answer cut at the result limit fails the try"
+tmp=$(mktemp -d)
+LX_BIN="$binary" LX_DATA_DIR="$tmp/data" ./start >/dev/null
+trap 'LX_DATA_DIR="$tmp/data" ./stop; rm -rf "$tmp"' EXIT
+python3 ingest.py --url "http://127.0.0.1:${LX_PORT:-3100}" --index otel_logs \
+    "$SEARCHBENCH_DATA_DIR/otel_logs_1m/part_000.parquet" | tail -n 1
+qrc=0
+echo 'source=otel_logs | stats count() as cnt by TraceId' | ./query > /dev/null 2> "$tmp/err" || qrc=$?
+grep -h "answer cut" "$tmp/err" || true
+[[ $qrc -ne 0 ]] && grep -q "answer cut" "$tmp/err" || { echo "a cut answer was not refused" >&2; rc=1; }
+
 exit "$rc"

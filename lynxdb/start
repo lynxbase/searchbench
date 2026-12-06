@@ -12,6 +12,8 @@ cd "$(dirname "$0")"
 : "${LX_PORT:=3100}"
 : "${LX_DATA_DIR:=${PWD}/lynxdb-data}"
 : "${LX_BIN:=./lynxdb}"
+# Seconds to wait for /health; a restart after a crash replays the log first.
+: "${LX_START_TIMEOUT:=600}"
 
 if ./check >/dev/null 2>&1; then
     echo "LynxDB already up on :${LX_PORT}"
@@ -25,7 +27,7 @@ nohup "$LX_BIN" server --config lynxdb.yaml --addr "127.0.0.1:${LX_PORT}" \
     --data-dir "$LX_DATA_DIR" --otlp-http-listen "" >> server.log 2>&1 &
 echo $! > server.pid
 
-for _ in $(seq 1 600); do
+for _ in $(seq 1 $(( LX_START_TIMEOUT * 2 ))); do
     if ./check >/dev/null 2>&1; then
         echo "LynxDB up on :${LX_PORT}"
         exit 0

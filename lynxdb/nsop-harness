@@ -18,8 +18,16 @@ v26.12.2.9-stable). A binary whose version is "dev" is refused.
 For each query: one cold try after a restart of LynxDB with the OS page cache
 dropped, then two hot tries: the three tries of lib/benchmark.sh. A try that
 hits its cap is a null attempt and the remaining tries are not run, as the
-driver does. result.json is written after the load and after every query.
-Exits 2 when it refuses the scale or the dataset is missing.
+driver does. A try that fails otherwise (an error from the server, or the
+server exiting, which is then started again) is a null attempt and the
+remaining tries run, as in the driver. result.json is written after the
+load and after every query. A query starts only when NSOP_TIMEOUT leaves
+time for it at the caps; otherwise the harness stops as on SIGTERM.
+
+Exits 2 when it refuses the scale, the dataset is missing, the binary
+reports the version "dev", or the disk has less free space than the scale
+needs at its peak (LX_DISK_NEED, in bytes, overrides the estimate).
+It does not download: lib/download-otel-logs does, before the run.
 """
 import glob
 import json
@@ -39,11 +47,22 @@ import ingest  # noqa: E402
 DATASETS = {"1m": "otel_logs_1m", "1b": "otel_logs_1b", "10b": "otel_logs_10b"}
 PARTS = {"1m": 1, "1b": 1, "10b": 10}
 HOT_TRIES = 2
+# Disk the index takes at its peak, per row: 30 bytes of index (27.6 to 29.5
+# measured at 1m and 8m) and as much again while a merge rewrites the parts
+# of the partition; all of a scale's rows are in one daily partition.
+PEAK_BYTES_PER_ROW = 60
+DISK_MARGIN = 1 << 30
+# Seconds a restart and the stop after a query may take, beyond the caps.
+QUERY_MARGIN = 120
 NOTE_CLOUD = ("Published results were measured on GCP n2-standard-32; LynxDB on AWS m6i.8xlarge: "
               "same vCPU count and memory, different CPU and disk.")
 
 
 class Interrupted(Exception):
+    pass
+
+
+class OutOfTime(Exception):
     pass
 
 
@@ -69,6 +88,8 @@ class Harness:
         self.result = {"schema": 1, "queries": []}
         self.notes = []
         self.started = False
+        self.timeout = float(os.environ.get("NSOP_TIMEOUT") or 0)
+        self.deadline = time.monotonic() + self.timeout if self.timeout else None
 
     # --- result.json -------------------------------------------------------
     def write(self):
@@ -94,21 +115,62 @@ class Harness:
             self.run(["./stop"])
             self.started = False
 
+    def server_pid(self):
+        try:
+            with open(os.path.join(HERE, "server.pid")) as f:
+                return int(f.read().strip())
+        except (OSError, ValueError):
+            return None
+
+    def server_alive(self, pid):
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+    def why_dead(self, pid):
+        """What the kernel log or the server's log says about the end of pid.
+
+        The server is not a child of the harness (./start leaves it behind),
+        so its exit status is not known here."""
+        try:
+            kernel = subprocess.run(["dmesg"], capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            kernel = ""
+        if re.search(rf"(Killed process {pid}\b|oom-kill:.*\bpid={pid}\b)", kernel):
+            return f"the server (pid {pid}) was killed by the kernel for memory (OOM kill)"
+        try:
+            with open(os.path.join(HERE, "server.log"), errors="replace") as f:
+                tail = f.readlines()[-200:]
+        except OSError:
+            tail = []
+        for line in tail:
+            if re.search(r"fatal error|panic:|out of memory", line):
+                return f"the server (pid {pid}) exited: {line.strip()[:300]}"
+        return f"the server (pid {pid}) exited during the try; no OOM kill in the kernel log"
+
     def drop_caches(self):
-        """Drop the OS page cache; say so loudly when it cannot."""
+        """Drop the OS page cache; say so loudly when it cannot. Root writes
+        /proc/sys/vm/drop_caches itself; sudo -n is tried only when it is not
+        root and sudo exists, so nothing prompts."""
         os.sync()
+        root = os.geteuid() == 0
+        sudo = not root and shutil.which("sudo")
         if sys.platform.startswith("linux"):
             try:
                 with open("/proc/sys/vm/drop_caches", "w") as f:
                     f.write("3\n")
                 return True
             except OSError:
-                r = subprocess.run(["sudo", "-n", "tee", "/proc/sys/vm/drop_caches"], input=b"3\n",
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                if r.returncode == 0:
-                    return True
+                if sudo:
+                    r = subprocess.run(["sudo", "-n", "tee", "/proc/sys/vm/drop_caches"], input=b"3\n",
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if r.returncode == 0:
+                        return True
         elif sys.platform == "darwin":
-            if subprocess.run(["sudo", "-n", "purge"], stderr=subprocess.DEVNULL).returncode == 0:
+            cmd = ["purge"] if root else ["sudo", "-n", "purge"] if sudo else None
+            if cmd and subprocess.run(cmd, stderr=subprocess.DEVNULL).returncode == 0:
                 return True
         log("WARNING: cannot drop the OS page cache (needs root or passwordless sudo); "
             "this cold try runs with a warm page cache")
@@ -161,9 +223,24 @@ class Harness:
         if self.scale in ("1b", "10b"):
             self.notes.append(NOTE_CLOUD)
 
+        # The parquet files are on disk already; the index and the merges
+        # need the rest.
+        data_dir = self.env["LX_DATA_DIR"]
+        probe = data_dir
+        while not os.path.exists(probe):
+            probe = os.path.dirname(probe)
+        free = shutil.disk_usage(probe).free
+        if os.path.isdir(os.path.join(data_dir, "indexes")):
+            free += sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(data_dir) for f in fs)
+        need = int(os.environ.get("LX_DISK_NEED") or rows * PEAK_BYTES_PER_ROW + DISK_MARGIN)
+        log(f"disk: {free / 1e9:.1f} GB free for {data_dir}, {need / 1e9:.1f} GB needed at the peak")
+        if free < need:
+            refuse(f"{data_dir} has {free / 1e9:.1f} GB free; the scale {self.scale} needs up to "
+                   f"{need / 1e9:.1f} GB at its peak: about {PEAK_BYTES_PER_ROW // 2} bytes a row of index and as "
+                   f"much again while LynxDB merges, plus {DISK_MARGIN >> 30} GiB (LX_DISK_NEED overrides)")
+
         if subprocess.run(["./check"], cwd=HERE, env=self.env).returncode == 0:
             refuse(f"a server already answers on port {self.env['LX_PORT']}")
-        data_dir = self.env["LX_DATA_DIR"]
         if os.path.exists(data_dir) and os.listdir(data_dir):
             if not os.path.isdir(os.path.join(data_dir, "indexes")):
                 refuse(f"{data_dir} is not empty and holds no LynxDB data; not removing it")
@@ -233,7 +310,17 @@ class Harness:
             if capped is not None:
                 t, why = None, None  # the driver pads the tries after a capped one
             else:
+                pid = self.server_pid()
                 t, out, n, why = self.attempt(text, cap)
+                if why and pid and not self.server_alive(pid):
+                    # As the driver does after a failed try, the remaining
+                    # tries run: on a server started again, so they are not
+                    # hot in its memory.
+                    why = self.why_dead(pid)
+                    log(f"{key} try {i + 1}: {why}; starting the server again")
+                    self.notes.append(f"{key}: {why} in try {i + 1}; the server was started again.")
+                    self.started = False
+                    self.start()
                 if why == "cap":
                     capped = cap
                 elif why:
@@ -274,15 +361,29 @@ def main():
     signal.signal(signal.SIGINT, on_signal)
     h.prepare()
     log(f"caps per try: cold {h.cold_cap:g} s, hot {h.cap:g} s")
+    if h.deadline:
+        end = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(time.time() + h.timeout))
+        log(f"deadline: {end} (NSOP_TIMEOUT {h.timeout:.0f} s); a query starts only with "
+            f"{h.cold_cap + HOT_TRIES * h.cap + QUERY_MARGIN:.0f} s left")
     code = 0
     try:
         h.load()
         for key in h.keys:
+            if h.deadline:
+                left = h.deadline - time.monotonic()
+                need = h.cold_cap + HOT_TRIES * h.cap + QUERY_MARGIN
+                if left < need:
+                    raise OutOfTime(f"stopped before {key}: {left:.0f} s left of NSOP_TIMEOUT, "
+                                    f"{need:.0f} s needed for a query at the caps")
             h.query(key)
             h.write()
     except Interrupted as e:
         h.result["failure"] = f"interrupted by {e}"
         code = 128 + 15
+    except OutOfTime as e:
+        h.result["failure"] = str(e)
+        log(str(e))
+        code = 1
     except Exception as e:  # noqa: BLE001 -- the failure goes into result.json
         h.result["failure"] = str(e).splitlines()[0][:500] if str(e) else type(e).__name__
         print(f"failure: {h.result['failure']}", file=sys.stderr)

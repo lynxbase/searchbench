@@ -20,7 +20,7 @@ if [[ -n "${LX_BINARY:-}" ]]; then
 else
     command -v go >/dev/null || { echo "missing prerequisite: go (or set LX_BINARY)" >&2; exit 1; }
     rm -rf lynxdb-src
-    git clone --quiet --depth 1 --branch "$LX_REF" "$LX_REPO" lynxdb-src
+    git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$LX_REF" "$LX_REPO" lynxdb-src
     (cd lynxdb-src && go build -trimpath -ldflags "$(tools/dist/ldflags.sh)" -o ../lynxdb.tmp ./cmd/lynxdb)
     rm -rf lynxdb-src
 fi

@@ -16,9 +16,10 @@ protocol codec below. Usage:
 
     ingest.py --url http://127.0.0.1:3100 --index otel_logs [--workers N] part_000.parquet ...
 
-Prints a progress line (rows so far, rate) every --progress seconds and a
-summary; exits non-zero when a request fails, or when a row was not stored
-(failed or expired), after naming it.
+Prints a progress line every --progress seconds: rows stored, the rate over
+the last interval and overall, and the projected end. A request that fails
+or is refused stops the load with the server's message (no retry); a row
+that was not stored (failed or expired) fails it too.
 """
 import argparse
 import http.client
@@ -263,32 +264,27 @@ class Part:
 # --- Loading -----------------------------------------------------------------
 
 def post(url, index, body, timeout):
-    """POST one Parquet body; returns the answer's data object."""
+    """POST one Parquet body; returns the answer's data object.
+
+    No retry: LynxDB has no back-pressure answer on this route (no 429; 503
+    only while it shuts down), so a refused or failed request ends the load
+    with the server's message.
+    """
     u = urllib.parse.urlsplit(url)
-    for attempt in range(1, 6):
-        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=timeout)
-        try:
-            conn.request("POST", f"/api/v1/ingest?index={urllib.parse.quote(index)}", body=body,
-                         headers={"Content-Type": "application/vnd.apache.parquet",
-                                  "Content-Length": str(len(body))})
-            r = conn.getresponse()
-            text = r.read()
-        except (ConnectionError, http.client.HTTPException, OSError) as e:
-            # A Parquet body loads whole or not at all, so sending it again
-            # stores no row twice.
-            if attempt == 5:
-                raise RuntimeError(f"request failed {attempt} times: {e}") from e
-            time.sleep(attempt)
-            continue
-        finally:
-            conn.close()
-        if r.status in (429, 503) and attempt < 5:
-            time.sleep(int(r.getheader("Retry-After") or attempt))
-            continue
-        if r.status != 200:
-            raise RuntimeError(f"HTTP {r.status}: {text[:500].decode('utf-8', 'replace')}")
-        return json.loads(text)["data"]
-    raise RuntimeError("unreachable")
+    conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=timeout)
+    try:
+        conn.request("POST", f"/api/v1/ingest?index={urllib.parse.quote(index)}", body=body,
+                     headers={"Content-Type": "application/vnd.apache.parquet",
+                              "Content-Length": str(len(body))})
+        r = conn.getresponse()
+        text = r.read()
+    except (ConnectionError, http.client.HTTPException, OSError) as e:
+        raise RuntimeError(f"request failed: {e}") from e
+    finally:
+        conn.close()
+    if r.status != 200:
+        raise RuntimeError(f"HTTP {r.status}: {text[:500].decode('utf-8', 'replace')}")
+    return json.loads(text)["data"]
 
 
 def main():
@@ -318,17 +314,23 @@ def main():
     stop = threading.Event()
 
     def producer():
-        for p in parts:
-            fd = os.open(p.path, os.O_RDONLY)
-            try:
-                for i in range(len(p.groups)):
-                    if stop.is_set():
-                        return
-                    work.put((p, i, p.body(fd, i)))
-            finally:
-                os.close(fd)
-        for _ in range(workers):
-            work.put(None)
+        try:
+            for p in parts:
+                fd = os.open(p.path, os.O_RDONLY)
+                try:
+                    for i in range(len(p.groups)):
+                        if stop.is_set():
+                            return
+                        work.put((p, i, p.body(fd, i)))
+                finally:
+                    os.close(fd)
+        except Exception as e:  # noqa: BLE001 -- reported, then the load fails
+            with lock:
+                errors.append(f"reading {p.path}: {e}")
+            stop.set()
+        finally:
+            for _ in range(workers):
+                work.put(None)
 
     def worker():
         while True:
@@ -360,15 +362,26 @@ def main():
     for t in threads:
         t.start()
 
+    last = {"t": start, "rows": 0}
+
     def line(final=False):
-        el = time.monotonic() - start
+        now = time.monotonic()
+        el = now - start
         with lock:
             d = dict(done)
         rate = d["accepted"] / el if el > 0 else 0.0
-        eta = (total - d["rows"]) / rate if rate > 0 and not final else 0
-        print(f"[ingest] {'done' if final else 'progress'}: {d['accepted']} of {total} rows stored "
-              f"({100.0 * d['rows'] / total:.1f}%), {d['groups']} of {groups} row groups, "
-              f"{el:.0f} s, {rate:,.0f} rows/s" + (f", about {eta:.0f} s to go" if eta else ""), flush=True)
+        recent = (d["accepted"] - last["rows"]) / (now - last["t"]) if now > last["t"] else 0.0
+        last.update(t=now, rows=d["accepted"])
+        text = (f"[ingest] {'done' if final else 'progress'}: {d['accepted']:,} of {total:,} rows stored "
+                f"({100.0 * d['rows'] / total:.1f}%), {d['groups']} of {groups} row groups, {el:.0f} s, "
+                f"{rate:,.0f} rows/s overall")
+        if not final:
+            text += f", {recent:,.0f} rows/s in the last {args.progress:g} s"
+            if rate > 0:
+                eta = (total - d["rows"]) / rate
+                end = time.strftime("%H:%M:%S", time.localtime(time.time() + eta))
+                text += f", ends in about {eta:,.0f} s (at {end})"
+        print(text, flush=True)
 
     while any(t.is_alive() for t in threads[1:]):
         threads[1].join(timeout=args.progress)

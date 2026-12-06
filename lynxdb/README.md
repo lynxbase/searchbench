@@ -21,18 +21,22 @@ also need `curl`, `jq` and `python3` (standard library only).
 | `LX_DATA_DIR` | `./lynxdb-data` | Data directory |
 | `LX_BIN` | `./lynxdb` | Binary that `./start` runs |
 | `LX_LOAD_WORKERS` | CPUs | Ingest requests in flight |
+| `LX_RESULT_LIMIT` | `50000` | Rows `./query` asks for; an answer that reaches it fails |
 
 ## Coverage: the log-search subset, 67 of 92
 
-LynxDB answers the queries that filter, count, group and list log lines, and
-the trace joins. It has no relevance ranking and no edit-distance matching, so
-`queries.ppl` writes these as `UNSUPPORTED: <reason>`, `./query` exits 3 on
-them and the driver records a null latency:
+The adapter covers the queries that filter, count, group and list log lines,
+and the trace joins. `queries.ppl` writes the others as
+`UNSUPPORTED: <reason>`, `./query` exits 3 on them and the driver records a
+null latency:
 
 | Queries | Why |
 |---|---|
 | 21 (Q33-Q53) | top_k: ordered by BM25 relevance, which LynxDB does not compute |
-| 4 (Q22-Q24, Q59) | fuzzy filter: edit distance, which LynxDB does not match |
+| 4 (Q22-Q24, Q59) | fuzzy filter: fuzzy matching is outside the log-search subset this adapter covers |
+
+LynxDB has fuzzy matching (`match(Body, 'connection', fuzziness=1)`); adding
+the four is a change to `queries.ppl` only.
 
 Every query that runs returns the rows of the reference at `otel_logs_1m`
 (see [Answers](#answers)). Q09, Q13 and the joins Q84-Q92 are written with
@@ -48,11 +52,11 @@ LynxDB's own forms of the predicate; their semantics are described below.
 | Q06 | count | or | hi | in |  |
 | Q07 | count | or | hi | in |  |
 | Q08 | count | or | mid | in |  |
-| Q09 | count | or,minmatch | hi | in | native minimum_should_match; lead to confirm |
+| Q09 | count | or,minmatch | hi | in | native minimum_should_match |
 | Q10 | count | phrase | mid | in |  |
 | Q11 | count | phrase | mid | in |  |
 | Q12 | count | phrase | lo | in |  |
-| Q13 | count | phrase,proximity | hi | in | match_phrase slop 2 (Lucene); lead to confirm |
+| Q13 | count | phrase,proximity | hi | in | match_phrase slop 2, Lucene's rule; upstream engines differ |
 | Q14 | count | phrase,or | hi | in |  |
 | Q15 | count | phrase,and | mid | in |  |
 | Q16 | count | regexp | hi | in |  |
@@ -61,9 +65,9 @@ LynxDB's own forms of the predicate; their semantics are described below.
 | Q19 | count | regexp | hi | in |  |
 | Q20 | count | prefix | mid | in |  |
 | Q21 | count | prefix | hi | in |  |
-| Q22 | count | fuzzy | mid | out | fuzzy filter |
-| Q23 | count | fuzzy | mid | out | fuzzy filter |
-| Q24 | count | fuzzy,prefix | mid | out | fuzzy filter |
+| Q22 | count | fuzzy | mid | out | fuzzy: outside the subset |
+| Q23 | count | fuzzy | mid | out | fuzzy: outside the subset |
+| Q24 | count | fuzzy,prefix | mid | out | fuzzy: outside the subset |
 | Q25 | count | like | mid | in |  |
 | Q26 | count | like | hi | in |  |
 | Q27 | count | like | mid | in |  |
@@ -98,7 +102,7 @@ LynxDB's own forms of the predicate; their semantics are described below.
 | Q56 | group_by | and | hi | in |  |
 | Q57 | group_by | or | hi | in |  |
 | Q58 | group_by | regexp | hi | in |  |
-| Q59 | group_by | fuzzy | mid | out | fuzzy filter |
+| Q59 | group_by | fuzzy | mid | out | fuzzy: outside the subset |
 | Q60 | group_by | or | hi | in |  |
 | Q61 | group_by | term | hi | in |  |
 | Q62 | group_by | and | hi | in |  |
@@ -123,15 +127,15 @@ LynxDB's own forms of the predicate; their semantics are described below.
 | Q81 | recent | window |  | in |  |
 | Q82 | recent | regexp,window | hi | in |  |
 | Q83 | recent | or,window | mid | in |  |
-| Q84 | join | term | hi | in | semi join on TraceId; lead to confirm |
-| Q85 | join | or | hi | in | semi join on TraceId; lead to confirm |
-| Q86 | join | phrase | mid | in | semi join on TraceId; lead to confirm |
-| Q87 | join | regexp | hi | in | semi join on TraceId; lead to confirm |
-| Q88 | join | and | hi | in | semi join on TraceId; lead to confirm |
-| Q89 | join | or | mid | in | semi join on TraceId; lead to confirm |
-| Q90 | join | and | hi | in | semi join on TraceId; lead to confirm |
-| Q91 | join | term | hi | in | semi join on TraceId; lead to confirm |
-| Q92 | join | prefix | hi | in | semi join on TraceId; lead to confirm |
+| Q84 | join | term | hi | in | semi join on TraceId |
+| Q85 | join | or | hi | in | semi join on TraceId |
+| Q86 | join | phrase | mid | in | semi join on TraceId |
+| Q87 | join | regexp | hi | in | semi join on TraceId |
+| Q88 | join | and | hi | in | semi join on TraceId |
+| Q89 | join | or | mid | in | semi join on TraceId |
+| Q90 | join | and | hi | in | semi join on TraceId |
+| Q91 | join | term | hi | in | semi join on TraceId |
+| Q92 | join | prefix | hi | in | semi join on TraceId |
 
 ## Matching
 
@@ -143,9 +147,17 @@ LynxDB matches the reference semantics of `clickhouse/create.sql`
   `Body=error` matches the token `error` in any case, and so does
   `Body=ERROR`. They differ on characters outside ASCII: `splitByNonAlpha`
   keeps every such byte in a token, LynxDB only letters and digits, so `a⨯b`
-  is one token for ClickHouse and two for LynxDB (`5µs` is one for both). About
-  34,000 of the 1m Bodies hold `⨯` or `µ`; every query term counts the same
-  rows in both.
+  and `error…` are one token each for ClickHouse, while LynxDB reads `a` and
+  `b`, and `error` (`5µs` is one token for both), and `Body=error` then matches a row that
+  `hasToken(Body, 'error')` does not. About 34,000 of the 1m Bodies hold a
+  character outside ASCII, none next to a term of the workload, so every query
+  term counts the same rows in both. Beyond the slice this is not verified: a
+  term with such a character next to it in the full corpus would count more
+  rows in LynxDB. The terms that could be affected are all of the workload's:
+  error, failed, order, charge, card, cache, payment, place, send, email,
+  confirmation, connection, request, conversion, exception, service, expected,
+  refused, deadline, post, got, to, 200, 500, and the prefixes, suffixes and
+  substrings charg, conn, ord, tion and nnec.
 - `Body="failed to place order"` is a phrase of adjacent tokens; punctuation
   between them does not count.
 - `Body=conn*`, `Body=*tion` and `Body=*nnec*` match one token by prefix,
@@ -161,10 +173,16 @@ LynxDB matches the reference semantics of `clickhouse/create.sql`
 - Q09 (at least 2 of 4 terms) is `match(Body, '...', minimum_should_match=2)`,
   the predicate the reference writes as an OR of six ANDs.
 - Q13 (`failed` within 2 of `order`) is `match_phrase(Body, 'failed order',
-  slop=2)`, Lucene's sloppy phrase as the Elasticsearch, OpenSearch and
-  Quickwit texts ask: with `failed` at position p and `order` at q, a row
-  matches when q - p is -1, 1, 2 or 3. ClickHouse and VictoriaLogs have no
-  text for Q13; the reference count is computed from token positions in
+  slop=2)`, Lucene's sloppy phrase as the Elasticsearch, OpenSearch,
+  Quickwit, CrateDB and ParadeDB texts ask: with `failed` at position p and
+  `order` at q, a row matches when q - p is -1, 1, 2 or 3. A table of 30 rows
+  made for the purpose confirms that LynxDB applies this rule. Upstream's
+  engines do not agree on this query: SereneDB's `failed ## 2 ## order`
+  means exactly 2 tokens between, in order, which its documentation makes
+  stricter; Postgres and TigerData `<2>` and Manticore `~3` are other rules.
+  On the 1m slice the exact gap of 2, slop 2 and plain `failed` and `order`
+  all count 62,029. ClickHouse and VictoriaLogs have
+  no text for Q13; the reference count is computed from token positions in
   `reference/make.py`.
 - Joins: each query counts the distinct non-empty TraceIds of the rows of
   its filter that also occur in a row of the other service, with
@@ -188,12 +206,43 @@ the types of the corpus stay: `SeverityNumber` and `TraceFlags` are integers,
 the attribute maps are flattened to fields such as
 `ResourceAttributes.service.name`, and `Timestamp` becomes the time of each
 event. A body is about 25 MB, below the default `ingest.max_body_size` of
-100 MB, and needs no copy of the file on disk. `ingest.py` prints the rows
-loaded and the rate every 30 s and fails on a row the server did not store.
+100 MB, and needs no copy of the file on disk.
 
-The load then waits for `POST /api/v1/indexes/otel_logs/compact`, which merges
-what the background merges would, and checks that the index holds as many
-rows as the files.
+Every 30 s `ingest.py` prints the rows stored, the row groups, the rate
+overall and over the last 30 s, and when the load should end at the overall
+rate (here with `--progress 1`):
+
+```
+[ingest] progress: 1,500,000 of 8,000,000 rows stored (18.8%), 24 of 128 row groups, 2 s, 747,511 rows/s overall, 748,859 rows/s in the last 1 s, ends in about 9 s (at 17:18:06)
+```
+
+It does not retry. A request that fails, an answer other than 200, or a row
+the server did not store stops the load with the server's message, and
+`./load` exits 1. LynxDB has no back-pressure answer on ingest: it sends no
+429 there, and 503 only while it shuts down, which stops the load like any
+other failure.
+
+The load then lists the partitions of `otel_logs`, which writes out what the
+index still holds in memory, as the Elasticsearch adapter's `_flush` and
+VictoriaLogs' `force_flush` do, and checks that the index holds as many rows
+as the files. It does not compact or wait for merges: LynxDB merges in the
+background, as most engines here do, and the queries run on the index as the
+load leaves it (the CrateDB and Manticore adapters do not optimize either;
+the ClickHouse adapter stops its merges). The driver then takes the size of
+the data directory.
+
+Measured on this laptop, with the harness restarting LynxDB before every
+query:
+
+| Input | Load | Size after the load | Largest during the run | At the end |
+|---|---|---|---|---|
+| 1m slice | 1.2 s | 29.2 MB, 9 parts | 73.5 MB (in the load) | 29.5 MB, 4 parts, merges done 3 s after the load |
+| 8M rows (the slice 8 times) | 4.0 s | 264.0 MB, 128 parts | 372.5 MB (a merge of the whole partition) | 247.8 MB, 78 parts, the merge not done |
+
+At 8M rows a merge was running and the index stayed at 78 parts through all
+the queries: the harness restarts LynxDB about once a second there, which
+stops the merge in progress. A manual compaction leaves 5 parts and
+230.7 MB, and makes Q01 3.6 ms instead of 12.2 ms on this laptop.
 
 ## Settings
 
@@ -204,6 +253,11 @@ All of LynxDB's defaults, except:
   (`index.json`), as the ClickHouse table is ordered by
   `(ServiceName, Timestamp)`.
 - The OTLP listener is off (`--otlp-http-listen ""`); it is not used.
+- Each query asks for up to 50,000 rows (`limit`; `LX_RESULT_LIMIT`). The
+  server's default, `query.default_result_limit`, is 1,000, and an answer cut
+  there says only `has_more: true`. The workload returns at most 100 rows;
+  `./query` fails a try whose answer says `has_more` or reaches the limit, so
+  a cut answer is never timed.
 
 `./query` hangs up after the driver's cap (`SEARCHBENCH_QUERY_TIMEOUT`, 60 s),
 which cancels the query on the server, and exits 124, so the driver records
@@ -218,28 +272,56 @@ reads the data. A restart, before every cold try, clears both.
 ## nsop
 
 `../nsop.yaml` declares the subset as the suite `searchbench` with the scales
-1m, 1b (default) and 10b; `nsop-harness` is its harness. It reads the data
-from `$SEARCHBENCH_DATA_DIR/otel_logs_<scale>/` (fetch it with
-`../lib/download-otel-logs`) and exits 2 when the files are not there:
+1m, 1b (default) and 10b; `nsop-harness` is its harness and follows
+[upstream's methodology](https://github.com/serenedb/searchbench#methodology)
+and the caps of `lib/benchmark.sh`.
 
 ```
 SEARCHBENCH_DATA_DIR=/data nsop suite run --repo <clone> --ref <commit> \
     --suite searchbench --scale 1b --binary <lynxdb> --out <dir>
 ```
 
+The harness does not download. It reads `$SEARCHBENCH_DATA_DIR/otel_logs_<scale>/`
+and exits 2, naming `../lib/download-otel-logs`, when the files are missing or
+hold another number of rows, so download time is never part of
+`load.seconds`. A file of 1b is about 41 GB, and 10b is ten of them; at 100
+to 250 MB/s that is about 3 to 7 minutes a file (an estimate, not measured).
+
+It also exits 2 when the free disk of the data directory is less than the
+peak of the index, 70 bytes a row and 1 GiB (`LX_DISK_NEED` overrides it), on
+top of the files, which are already on disk:
+
+| Scale | Files | Free disk needed | Total |
+|---|---|---|---|
+| 1m | 74 MB | 1.1 GB | 1.2 GB |
+| 1b | 41 GB | 71 GB | 112 GB |
+| 10b | 410 GB | 701 GB | 1.11 TB |
+
+The peak is measured at 8M rows only (see [Load](#load)); 1b and 10b are
+extrapolated.
+
 Without `--binary` the harness builds `LX_REF` with `./install`; it refuses a
 binary that reports the version `dev`. For each query it restarts LynxDB,
-drops the OS page cache (as root or with passwordless sudo; otherwise it says
-so in the log and in the result's notes), runs the cold try and then two hot
-tries, under the caps of `lib/benchmark.sh` (`SEARCHBENCH_COLD_TIMEOUT`,
-`SEARCHBENCH_QUERY_TIMEOUT`, 60 s each by default). A try that hits its cap is
-a null attempt and the tries after it are not run, as in the driver. At 1m it
-checks each answer against `reference/otel_logs_1m.json`.
+drops the OS page cache, runs the cold try and then two hot tries, under the
+caps of `lib/benchmark.sh` (`SEARCHBENCH_COLD_TIMEOUT`,
+`SEARCHBENCH_QUERY_TIMEOUT`, 60 s each by default). It drops the cache by
+writing `/proc/sys/vm/drop_caches` as root, with `sudo -n` otherwise, and with
+`purge` on macOS; when it cannot, it says so in the log and in the result's
+notes. Nothing prompts. At 1m it checks each answer against
+`reference/otel_logs_1m.json`.
 
-The query texts under `queries/` and the query list of `../nsop.yaml` are
-written by `generate-queries.py` from `queries.ppl` and from the
-`queries.sql` and `queries.logsql` files of ClickHouse, SereneDB and
-VictoriaLogs.
+A try that hits its cap is a null attempt and the tries after it are not run,
+as in the driver. A try that fails is a null attempt and the next try runs,
+as in the driver; when it failed because the server is gone, the harness
+says so in the query's error (an OOM kill when the kernel log shows one),
+starts LynxDB again and goes on with the next try and the next queries. A
+try after such a restart is not hot. An answer other than 200 fails the try
+with the server's message.
+
+With `NSOP_TIMEOUT` set, the harness logs its deadline and, before each
+query, stops when less time is left than the caps of a query and 120 s; the
+result is then partial with that reason. It writes `result.json` after each
+query, so an interrupted run keeps what it measured.
 
 ## Answers
 
@@ -265,7 +347,8 @@ checks that the query texts are current and that `nsop suite check` accepts
 the declaration, runs the committed HEAD of this clone with
 `nsop suite run --scale 1m`, and checks the result with `nsop suite check`,
 that every declared query was measured, and that every answer matches the
-reference. Without a binary it builds one (Go and network). It downloads the
+reference. It then checks that `./query` fails a try whose answer reaches the
+result limit. Without a binary it builds one (Go and network). It downloads the
 1m slice when it is missing: about 51 MB of byte ranges of
 `part_000.parquet` of the corpus, sliced to 74 MB with pyarrow (from
 `SEARCHBENCH_PYTHON`, else a venv it creates). It needs nsop, jq, curl and

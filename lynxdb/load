@@ -44,7 +44,19 @@ expected=$(tail -n 1 ingest.out | jq '.rows')
 rm -f ingest.out
 
 echo "==> compacting"
-curl -fsS -X POST "${URL}/api/v1/indexes/otel_logs/compact" | jq -c '.data'
+curl -fsS -X POST "${URL}/api/v1/indexes/otel_logs/compact" > compact.out &
+compact=$!
+waited=0
+while kill -0 "$compact" 2>/dev/null; do
+    sleep 1
+    if (( ++waited % 30 == 0 )); then
+        echo "[compact] ${waited} s: $(curl -fsS "${URL}/api/v1/indexes/otel_logs" \
+            | jq -c '.data | {events, parts, runs_to_merge, merges_running, bytes}')"
+    fi
+done
+wait "$compact"
+jq -c '.data' compact.out
+rm -f compact.out
 
 held=$(jq -nc '{q: "source=otel_logs | stats count()", wait: 3600}' \
     | curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "${URL}/api/v1/query" \

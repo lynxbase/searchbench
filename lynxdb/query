@@ -12,10 +12,14 @@
 set -euo pipefail
 
 : "${LX_PORT:=3100}"
-# The server waits up to LX_QUERY_WAIT seconds for the answer (the request's
-# "wait"); a longer query is answered 202 with a job handle, an error here.
-# Past it curl gives up too, which cancels the query on the server.
-: "${LX_QUERY_WAIT:=$(( ${SEARCHBENCH_QUERY_TIMEOUT:-60} + 30 ))}"
+# curl gives up after LX_QUERY_TIMEOUT seconds, the larger of the driver's caps,
+# and exits 124 as timeout(1) does, so that the driver records the cap where it
+# has no timeout(1), as on macOS. Hanging up cancels the query on the server.
+# The request asks the server to wait longer than that for the answer (the
+# request's "wait"): a query past "wait" would be answered 202 with a job
+# handle and go on running in the background.
+cold=${SEARCHBENCH_COLD_TIMEOUT:-${SEARCHBENCH_QUERY_TIMEOUT:-60}}
+: "${LX_QUERY_TIMEOUT:=$(( cold > ${SEARCHBENCH_QUERY_TIMEOUT:-60} ? cold : ${SEARCHBENCH_QUERY_TIMEOUT:-60} ))}"
 
 q=$(cat)
 if [[ "$q" == UNSUPPORTED:* ]]; then
@@ -25,10 +29,16 @@ fi
 
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
-meta=$(jq -nc --arg q "$q" --argjson wait "$LX_QUERY_WAIT" '{q: $q, wait: $wait}' \
-    | curl -sS -o "$out" -w '%{http_code} %{time_total}' --max-time "$(( LX_QUERY_WAIT + 5 ))" \
+rc=0
+meta=$(jq -nc --arg q "$q" --argjson wait "$(( LX_QUERY_TIMEOUT + 60 ))" '{q: $q, wait: $wait}' \
+    | curl -sS -o "$out" -w '%{http_code} %{time_total}' --max-time "$LX_QUERY_TIMEOUT" \
         -X POST -H 'Content-Type: application/json' --data-binary @- \
-        "http://127.0.0.1:${LX_PORT}/api/v1/query")
+        "http://127.0.0.1:${LX_PORT}/api/v1/query") || rc=$?
+if [[ $rc -eq 28 ]]; then
+    echo "no answer within ${LX_QUERY_TIMEOUT}s" >&2
+    exit 124
+fi
+[[ $rc -eq 0 ]] || exit "$rc"
 code=${meta%% *}
 rt=${meta##* }
 if [[ "$code" != 200 ]]; then

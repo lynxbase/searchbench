@@ -52,7 +52,7 @@ binary=$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")
 
 commit=$(git -C "$root" rev-parse HEAD)
 branch=$(git -C "$root" rev-parse --abbrev-ref HEAD)
-[[ -z "$(git -C "$root" status --porcelain -- nsop.yaml lynxdb)" ]] \
+[[ -z "$(git -C "$root" status --porcelain --untracked-files=no -- nsop.yaml lynxdb)" ]] \
     || echo "note: uncommitted changes under lynxdb/ are not in the run; nsop runs commit ${commit:0:12}"
 
 echo "==> nsop suite run at 1m, commit ${commit:0:12}, results in $out"

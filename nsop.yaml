@@ -25,7 +25,7 @@ suites:
     command: [./nsop-harness]
     timeout: 12h
     default-scale: 1b
-    settings: "retention: 0s (lynxdb.yaml); index otel_logs with sort_key [ServiceName] (index.json); OTLP listener off"
+    settings: "retention: 0s (lynxdb.yaml); index otel_logs with sort_key [ServiceName] (index.json); OTLP listener off; queries ask for up to 50000 rows (limit)"
 
     scales:
       - { key: 1m, rows: 1000000 }

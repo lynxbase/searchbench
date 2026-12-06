@@ -2,9 +2,9 @@
 # Create the otel_logs index and load $SEARCHBENCH_DATA_DIR/part_*.parquet.
 #
 # The files go one after another, each row group of a file as a Parquet body
-# of its own, several in flight (ingest.py says why). The load then waits for
-# the merges with POST /indexes/otel_logs/compact, so that queries do not run
-# beside them, and checks that the index holds every row of the files.
+# of its own, several in flight (ingest.py says why). The load ends when every
+# row is stored, flushed and counted: it checks that the index holds every row
+# of the files.
 #
 # The index is sorted by ServiceName (index.json), as the ClickHouse table is
 # ordered by (ServiceName, Timestamp); its time is Timestamp, which LynxDB
@@ -43,20 +43,15 @@ echo "==> ingesting ${#parquet[@]} file(s)"
 expected=$(tail -n 1 ingest.out | jq '.rows')
 rm -f ingest.out
 
-echo "==> compacting"
-curl -fsS -X POST "${URL}/api/v1/indexes/otel_logs/compact" > compact.out &
-compact=$!
-waited=0
-while kill -0 "$compact" 2>/dev/null; do
-    sleep 1
-    if (( ++waited % 30 == 0 )); then
-        echo "[compact] ${waited} s: $(curl -fsS "${URL}/api/v1/indexes/otel_logs" \
-            | jq -c '.data | {events, parts, runs_to_merge, merges_running, bytes}')"
-    fi
-done
-wait "$compact"
-jq -c '.data' compact.out
-rm -f compact.out
+# Listing the partitions flushes what the index still holds in memory, as
+# the Elasticsearch adapter's _flush and VictoriaLogs' force_flush do. The
+# load does not compact or wait for merges: LynxDB merges in the background,
+# as the other engines here do, and the queries run on the index as the load
+# leaves it.
+echo "==> flushing"
+curl -fsS "${URL}/api/v1/indexes/otel_logs/partitions" | jq -c '.data.partitions'
+curl -fsS "${URL}/api/v1/indexes/otel_logs" \
+    | jq -c '.data | {events, parts, runs_to_merge, merges_running, bytes}'
 
 held=$(jq -nc '{q: "source=otel_logs | stats count()", wait: 3600}' \
     | curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "${URL}/api/v1/query" \

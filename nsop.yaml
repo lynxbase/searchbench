@@ -25,8 +25,8 @@ suites:
     command: [./nsop-harness]
     timeout: 12h
     default-scale: 1b
-    # Rank as SearchBench does: by queries answered, then by the score over them.
-    missing: coverage
+    # Rank as SearchBench does: by queries answered, then by the hot score over them.
+    scoring: searchbench
 
     scales:
       - { key: 1m, rows: 1000000 }

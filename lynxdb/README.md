@@ -253,7 +253,6 @@ All of LynxDB's defaults, except:
 - The index `otel_logs` is created with `sort_key: [ServiceName]`
   (`index.json`), as the ClickHouse table is ordered by
   `(ServiceName, Timestamp)`.
-- The OTLP listener is off (`--otlp-http-listen ""`); it is not used.
 - Each query asks for up to 50,000 rows (`limit`; `LX_RESULT_LIMIT`). The
   server's default, `query.default_result_limit`, is 1,000, and an answer cut
   there says only `has_more: true`. The workload returns at most 100 rows;

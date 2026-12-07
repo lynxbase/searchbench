@@ -3,9 +3,7 @@
 #
 # lynxdb.yaml changes one default: retention. The corpus is timestamped
 # 2025-09-23 and the default retention of 7d would drop it, partition by
-# partition, once a minute. The OTLP listener (default localhost:4318) is
-# turned off: the benchmark does not use it and it would clash with other
-# servers on the host.
+# partition, once a minute.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -24,7 +22,7 @@ mkdir -p "$LX_DATA_DIR"
 # No setsid: the server stays in the caller's process group, so a harness that
 # is stopped with its group stops the server too.
 nohup "$LX_BIN" server --config lynxdb.yaml --addr "127.0.0.1:${LX_PORT}" \
-    --data-dir "$LX_DATA_DIR" --otlp-http-listen "" >> server.log 2>&1 &
+    --data-dir "$LX_DATA_DIR" >> server.log 2>&1 &
 echo $! > server.pid
 
 for _ in $(seq 1 $(( LX_START_TIMEOUT * 2 ))); do

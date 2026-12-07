@@ -343,8 +343,9 @@ python3 compare.py reference/otel_logs_1m.json --results results/lynxdb_otel_log
 SEARCHBENCH_DATA_DIR=/data ./test.sh [<lynxdb binary>]
 ```
 
-checks that the query texts are current and that `nsop suite check` accepts
-the declaration, runs the committed HEAD of this clone with
+checks that the query texts are current, that `ingest.py` prints a progress
+line once per interval whichever worker ends first (`test_ingest.py`), and
+that `nsop suite check` accepts the declaration, runs the committed HEAD of this clone with
 `nsop suite run --scale 1m`, and checks the result with `nsop suite check`,
 that every declared query was measured, and that every answer matches the
 reference. It then checks that `./query` fails a try whose answer reaches the

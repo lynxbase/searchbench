@@ -29,6 +29,9 @@ done
 echo "==> query texts are current"
 python3 generate-queries.py --check
 
+echo "==> ingest.py progress wait"
+python3 test_ingest.py
+
 echo "==> nsop suite check"
 nsop suite check --repo "$root"
 

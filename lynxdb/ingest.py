@@ -287,6 +287,21 @@ def post(url, index, body, timeout):
     return json.loads(text)["data"]
 
 
+def wait(threads, every, progress):
+    """Calls progress() every `every` seconds until all threads have ended.
+
+    Every interval waits to one deadline, so a thread that has ended, whose
+    join returns at once, does not cut it short.
+    """
+    while True:
+        deadline = time.monotonic() + every
+        for t in threads:
+            t.join(timeout=max(0.0, deadline - time.monotonic()))
+        if not any(t.is_alive() for t in threads):
+            return
+        progress()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", required=True)
@@ -383,12 +398,7 @@ def main():
                 text += f", ends in about {eta:,.0f} s (at {end})"
         print(text, flush=True)
 
-    while any(t.is_alive() for t in threads[1:]):
-        threads[1].join(timeout=args.progress)
-        for t in threads[1:]:
-            t.join(timeout=0)
-        if any(t.is_alive() for t in threads[1:]):
-            line()
+    wait(threads[1:], args.progress, line)
     line(final=True)
     if done["failed"] or done["expired"]:
         errors.append(f"{done['failed']} rows failed and {done['expired']} expired (older than the "

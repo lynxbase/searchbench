@@ -13,7 +13,7 @@ NSOP_BINARY, ...) and the adapter's scripts: ./start, ./stop, ./load,
   LX_PORT, LX_DATA_DIR      as for the adapter (default 3100, ./lynxdb-data)
 
 Without NSOP_BINARY, ./install builds the release tag LX_REF (default
-v26.12.2.9-stable). A binary whose version is "dev" is refused.
+v26.12.3.29-stable). A binary whose version is "dev" is refused.
 
 For each query: one cold try after a restart of LynxDB with the OS page cache
 dropped, then two hot tries: the three tries of lib/benchmark.sh. A try that
@@ -204,7 +204,7 @@ class Harness:
 
         binary = os.environ.get("NSOP_BINARY")
         if not binary:
-            log("NSOP_BINARY is not set: building " + os.environ.get("LX_REF", "v26.12.2.9-stable"))
+            log("NSOP_BINARY is not set: building " + os.environ.get("LX_REF", "v26.12.3.29-stable"))
             env = {k: v for k, v in self.env.items() if k != "LX_BINARY"}
             if subprocess.run(["./install"], cwd=HERE, env=env).returncode != 0:
                 print("building LynxDB failed", file=sys.stderr)

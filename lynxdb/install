@@ -4,11 +4,11 @@
 # LX_BINARY=<path> copies that binary. Otherwise the release tag LX_REF is
 # cloned and built as LynxDB's releases are, with tools/dist/ldflags.sh, so
 # that `lynxdb version` names the release rather than "dev"; that needs Go at
-# the version of the tag's go.mod (1.27 for v26.12.2.9-stable).
+# the version of the tag's go.mod (1.27 for v26.12.3.29-stable).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-: "${LX_REF:=v26.12.2.9-stable}"
+: "${LX_REF:=v26.12.3.29-stable}"
 : "${LX_REPO:=https://github.com/lynxbase/lynxdb}"
 
 for tool in curl jq python3; do

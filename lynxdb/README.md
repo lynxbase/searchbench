@@ -1,6 +1,6 @@
 # LynxDB adapter
 
-[LynxDB](https://github.com/lynxbase/lynxdb) 26.12.2.9, a Go log database with
+[LynxDB](https://github.com/lynxbase/lynxdb) 26.12.3.29, a Go log database with
 columnar storage and token indexes, queried with PPL over HTTP
 (`POST /api/v1/query`).
 
@@ -10,7 +10,7 @@ columnar storage and token indexes, queried with PPL over HTTP
 ```
 
 `./install` copies `LX_BINARY` when it is set; otherwise it clones the release
-tag `LX_REF` (default `v26.12.2.9-stable`) and builds it as LynxDB's releases
+tag `LX_REF` (default `v26.12.3.29-stable`) and builds it as LynxDB's releases
 are, `go build -trimpath -ldflags "$(tools/dist/ldflags.sh)" ./cmd/lynxdb`,
 so that `lynxdb version` names the release. That needs Go 1.27. The scripts
 also need `curl`, `jq` and `python3` (standard library only).

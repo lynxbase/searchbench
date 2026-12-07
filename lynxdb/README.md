@@ -127,15 +127,15 @@ LynxDB's own forms of the predicate; their semantics are described below.
 | Q81 | recent | window |  | in |  |
 | Q82 | recent | regexp,window | hi | in |  |
 | Q83 | recent | or,window | mid | in |  |
-| Q84 | join | term | hi | in | semi join on TraceId |
-| Q85 | join | or | hi | in | semi join on TraceId |
-| Q86 | join | phrase | mid | in | semi join on TraceId |
-| Q87 | join | regexp | hi | in | semi join on TraceId |
-| Q88 | join | and | hi | in | semi join on TraceId |
-| Q89 | join | or | mid | in | semi join on TraceId |
-| Q90 | join | and | hi | in | semi join on TraceId |
-| Q91 | join | term | hi | in | semi join on TraceId |
-| Q92 | join | prefix | hi | in | semi join on TraceId |
+| Q84 | join | term | hi | in | IN subquery on TraceId |
+| Q85 | join | or | hi | in | IN subquery on TraceId |
+| Q86 | join | phrase | mid | in | IN subquery on TraceId |
+| Q87 | join | regexp | hi | in | IN subquery on TraceId |
+| Q88 | join | and | hi | in | IN subquery on TraceId |
+| Q89 | join | or | mid | in | IN subquery on TraceId |
+| Q90 | join | and | hi | in | IN subquery on TraceId |
+| Q91 | join | term | hi | in | IN subquery on TraceId |
+| Q92 | join | prefix | hi | in | IN subquery on TraceId |
 
 ## Matching
 
@@ -185,9 +185,10 @@ LynxDB matches the reference semantics of `clickhouse/create.sql`
   no text for Q13; the reference count is computed from token positions in
   `reference/make.py`.
 - Joins: each query counts the distinct non-empty TraceIds of the rows of
-  its filter that also occur in a row of the other service, with
-  `join type=semi` on the TraceIds of both sides; the reference's
-  `count(DISTINCT a.TraceId)` over a self-join is the same set.
+  its filter that also occur in a row of the other service: the filter
+  keeps the rows whose TraceId is `IN` a subquery over the other service's
+  rows (`fields TraceId`), and `stats dc(TraceId)` counts them exactly; the
+  reference's `count(DISTINCT a.TraceId)` over a self-join is the same set.
 - Time windows compare `_time`, which LynxDB takes from `Timestamp` at its
   full nanosecond precision, with both bounds inclusive and the times in UTC.
   The ClickHouse table keeps whole seconds; at 1m and 1b every row falls in

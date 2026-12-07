@@ -176,20 +176,20 @@ source=otel_logs | where query_string(['Body'], '/charg.*/') and _time >= '2025-
 -- Q83 task=recent filter=or,window freq=mid (connection/request/conversion, NO order by)
 source=otel_logs (Body=connection OR Body=request OR Body=conversion) | where _time >= '2025-09-23 00:00:00' and _time <= '2025-09-23 00:30:00' | head 100 | fields Timestamp, ServiceName, SeverityText, Body
 -- Q84 task=join filter=term freq=hi (frontend 'failed' traces that also involve payment)
-source=otel_logs Body=failed | where TraceId != '' and ServiceName = 'frontend' | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'payment' | stats count() by TraceId ] | stats count()
+source=otel_logs Body=failed | where TraceId != '' and ServiceName = 'frontend' and TraceId IN [ source=otel_logs | where ServiceName = 'payment' | fields TraceId ] | stats dc(TraceId)
 -- Q85 task=join filter=or freq=hi
-source=otel_logs (Body=error OR Body=failed) | where TraceId != '' | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'payment' | stats count() by TraceId ] | stats count()
+source=otel_logs (Body=error OR Body=failed) | where TraceId != '' and TraceId IN [ source=otel_logs | where ServiceName = 'payment' | fields TraceId ] | stats dc(TraceId)
 -- Q86 task=join filter=phrase freq=mid
-source=otel_logs Body="failed to place order" | where TraceId != '' | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'payment' | stats count() by TraceId ] | stats count()
+source=otel_logs Body="failed to place order" | where TraceId != '' and TraceId IN [ source=otel_logs | where ServiceName = 'payment' | fields TraceId ] | stats dc(TraceId)
 -- Q87 task=join filter=regexp freq=hi
-source=otel_logs | where TraceId != '' and query_string(['Body'], '/charg.*/') | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'frontend' | stats count() by TraceId ] | stats count()
+source=otel_logs | where TraceId != '' and query_string(['Body'], '/charg.*/') and TraceId IN [ source=otel_logs | where ServiceName = 'frontend' | fields TraceId ] | stats dc(TraceId)
 -- Q88 task=join filter=and freq=hi (failed&order traces that also involve cart)
-source=otel_logs Body=failed Body=order | where TraceId != '' | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'cart' | stats count() by TraceId ] | stats count()
+source=otel_logs Body=failed Body=order | where TraceId != '' and TraceId IN [ source=otel_logs | where ServiceName = 'cart' | fields TraceId ] | stats dc(TraceId)
 -- Q89 task=join filter=or freq=mid
-source=otel_logs (Body=connection OR Body=request) | where TraceId != '' | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'frontend' | stats count() by TraceId ] | stats count()
+source=otel_logs (Body=connection OR Body=request) | where TraceId != '' and TraceId IN [ source=otel_logs | where ServiceName = 'frontend' | fields TraceId ] | stats dc(TraceId)
 -- Q90 task=join filter=and freq=hi
-source=otel_logs Body=charge Body=request | where TraceId != '' | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'frontend' | stats count() by TraceId ] | stats count()
+source=otel_logs Body=charge Body=request | where TraceId != '' and TraceId IN [ source=otel_logs | where ServiceName = 'frontend' | fields TraceId ] | stats dc(TraceId)
 -- Q91 task=join filter=term freq=hi
-source=otel_logs Body=order | where TraceId != '' | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'payment' | stats count() by TraceId ] | stats count()
+source=otel_logs Body=order | where TraceId != '' and TraceId IN [ source=otel_logs | where ServiceName = 'payment' | fields TraceId ] | stats dc(TraceId)
 -- Q92 task=join filter=prefix freq=hi
-source=otel_logs Body=charg* | where TraceId != '' | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'frontend' | stats count() by TraceId ] | stats count()
+source=otel_logs Body=charg* | where TraceId != '' and TraceId IN [ source=otel_logs | where ServiceName = 'frontend' | fields TraceId ] | stats dc(TraceId)

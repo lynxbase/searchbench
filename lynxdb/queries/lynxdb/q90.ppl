@@ -1,1 +1,1 @@
-source=otel_logs Body=charge Body=request | where TraceId != '' | stats count() by TraceId | join type=semi TraceId [ source=otel_logs | where ServiceName = 'frontend' | stats count() by TraceId ] | stats count()
+source=otel_logs Body=charge Body=request | where TraceId != '' and TraceId IN [ source=otel_logs | where ServiceName = 'frontend' | fields TraceId ] | stats dc(TraceId)

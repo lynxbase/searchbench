@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Exit 0 when LynxDB answers on $LX_PORT; non-zero otherwise.
+# Exit 0 when LynxDB is ready on $LX_PORT; non-zero otherwise.
 set -euo pipefail
 : "${LX_PORT:=3100}"
-curl -fsS --max-time 3 "http://127.0.0.1:${LX_PORT}/health" >/dev/null 2>&1
+code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:${LX_PORT}/ready")
+[[ "$code" == 200 ]] && exit 0
+[[ "$code" == 404 ]] && curl -fsS --max-time 3 "http://127.0.0.1:${LX_PORT}/health" >/dev/null 2>&1

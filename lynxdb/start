@@ -7,6 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+: "${LX_HOST:=0.0.0.0}"
 : "${LX_PORT:=3100}"
 : "${LX_DATA_DIR:=${PWD}/lynxdb-data}"
 : "${LX_BIN:=./lynxdb}"
@@ -21,7 +22,7 @@ fi
 mkdir -p "$LX_DATA_DIR"
 # No setsid: the server stays in the caller's process group, so a harness that
 # is stopped with its group stops the server too.
-nohup "$LX_BIN" server --config lynxdb.yaml --addr "127.0.0.1:${LX_PORT}" \
+nohup "$LX_BIN" server --config lynxdb.yaml --addr "${LX_HOST}:${LX_PORT}" \
     --data-dir "$LX_DATA_DIR" >> server.log 2>&1 &
 echo $! > server.pid
 

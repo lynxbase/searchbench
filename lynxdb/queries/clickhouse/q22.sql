@@ -1,0 +1,1 @@
+SELECT count() FROM otel_logs WHERE (position(lower(Body), 'conne') > 0 OR position(lower(Body), 'ction') > 0) AND arrayExists(x -> damerauLevenshteinDistance(x, 'connection') <= 1, tokens(lower(Body), 'splitByNonAlpha'));

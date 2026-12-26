@@ -1,12 +1,10 @@
 # nsop.yaml: the suite that nsop runs on LynxDB in this repository.
 # github.com/lynxbase/nsop, docs/suites.md, describes every key.
 #
-# SearchBench's log-search subset: the 67 of its 92 queries that count,
-# group and list recent log lines by term, phrase, proximity, prefix, LIKE,
-# regular expression, negation and time window, or join traces. Left
-# out are the 21 top_k queries (BM25 relevance, which LynxDB does not
-# compute) and the 4 other queries with a fuzzy filter (fuzzy matching is
-# outside the subset). lynxdb/README.md lists all 92.
+# SearchBench's log-search subset: the 71 of its 92 queries that count,
+# group and list recent log lines by term, phrase, proximity, prefix, fuzzy,
+# LIKE, regular expression, negation and time window, or join traces. Left
+# out are the 21 top_k queries (BM25 relevance). lynxdb/README.md lists all 92.
 
 schema: 1
 
@@ -19,7 +17,7 @@ system:
 suites:
   - key: searchbench
     title: SearchBench
-    dataset: OpenTelemetry logs; log-search subset, 67 of 92 queries
+    dataset: OpenTelemetry logs; log-search subset, 71 of 92 queries
     methodology: https://github.com/lynxbase/searchbench/blob/feat/lynxdb-nsop-suite/lynxdb/README.md
     dir: lynxdb
     command: [./nsop-harness]
@@ -56,6 +54,9 @@ suites:
       - { key: q19, title: "task=count filter=regexp freq=hi (single-char wildcard mid: c.che -> cache)", kind: count }
       - { key: q20, title: "task=count filter=prefix freq=mid (conn)", kind: count }
       - { key: q21, title: "task=count filter=prefix freq=hi (charg)", kind: count }
+      - { key: q22, title: "task=count filter=fuzzy freq=mid (levenshtein distance 1)", kind: count }
+      - { key: q23, title: "task=count filter=fuzzy freq=mid (levenshtein distance 2)", kind: count }
+      - { key: q24, title: "task=count filter=fuzzy,prefix freq=mid (levenshtein-2 AND prefix, same 'conn' root)", kind: count }
       - { key: q25, title: "task=count filter=like freq=mid (prefix wildcard conn%)", kind: count }
       - { key: q26, title: "task=count filter=like freq=hi (suffix wildcard %tion)", kind: count }
       - { key: q27, title: "task=count filter=like freq=mid (middle wildcard %nnec%)", kind: count }
@@ -69,6 +70,7 @@ suites:
       - { key: q56, title: "task=group_by filter=and freq=hi (key=SeverityText, NO order by)", kind: group_by }
       - { key: q57, title: "task=group_by filter=or freq=hi (key=ScopeName, top 20 ordered)", kind: group_by }
       - { key: q58, title: "task=group_by filter=regexp freq=hi (key=ScopeName)", kind: group_by }
+      - { key: q59, title: "task=group_by filter=fuzzy freq=mid (key=ScopeName)", kind: group_by }
       - { key: q60, title: "task=group_by filter=or freq=hi (key=ScopeName, NO order by)", kind: group_by }
       - { key: q61, title: "task=group_by filter=term freq=hi (key=minute)", kind: group_by }
       - { key: q62, title: "task=group_by filter=and freq=hi (key=minute)", kind: group_by }

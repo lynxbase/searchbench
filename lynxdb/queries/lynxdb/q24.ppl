@@ -1,0 +1,1 @@
+source=otel_logs Body=conn* | where match(Body, 'connection', fuzziness=2) | stats count()

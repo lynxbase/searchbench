@@ -17,26 +17,23 @@ also need `curl`, `jq` and `python3` (standard library only).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LX_PORT` | `3100` | Port of the server, on 127.0.0.1 |
+| `LX_HOST` | `0.0.0.0` | Listen address of the server |
+| `LX_PORT` | `3100` | Port of the server |
 | `LX_DATA_DIR` | `./lynxdb-data` | Data directory |
 | `LX_BIN` | `./lynxdb` | Binary that `./start` runs |
 | `LX_LOAD_WORKERS` | CPUs | Ingest requests in flight |
 | `LX_RESULT_LIMIT` | `50000` | Rows `./query` asks for; an answer that reaches it fails |
 
-## Coverage: the log-search subset, 67 of 92
+## Coverage: the log-search subset, 71 of 92
 
-The adapter covers the queries that filter, count, group and list log lines,
-and the trace joins. `queries.ppl` writes the others as
-`UNSUPPORTED: <reason>`, `./query` exits 3 on them and the driver records a
-null latency:
+The adapter covers the queries that filter, count, group and list log lines
+(including fuzzy queries Q22-Q24 and Q59), and the trace joins. `queries.ppl`
+writes the others as `UNSUPPORTED: <reason>`, `./query` exits 3 on them and the
+driver records a null latency:
 
 | Queries | Why |
 |---|---|
-| 21 (Q33-Q53) | top_k: ordered by BM25 relevance, which LynxDB does not compute |
-| 4 (Q22-Q24, Q59) | fuzzy filter: fuzzy matching is outside the log-search subset this adapter covers |
-
-LynxDB has fuzzy matching (`match(Body, 'connection', fuzziness=1)`); adding
-the four is a change to `queries.ppl` only.
+| 21 (Q33-Q53) | top_k: ordered by BM25 relevance |
 
 Every query that runs returns the rows of the reference at `otel_logs_1m`
 (see [Answers](#answers)). Q09, Q13 and the joins Q84-Q92 are written with
@@ -65,9 +62,9 @@ LynxDB's own forms of the predicate; their semantics are described below.
 | Q19 | count | regexp | hi | in |  |
 | Q20 | count | prefix | mid | in |  |
 | Q21 | count | prefix | hi | in |  |
-| Q22 | count | fuzzy | mid | out | fuzzy: outside the subset |
-| Q23 | count | fuzzy | mid | out | fuzzy: outside the subset |
-| Q24 | count | fuzzy,prefix | mid | out | fuzzy: outside the subset |
+| Q22 | count | fuzzy | mid | in | match fuzziness=1 |
+| Q23 | count | fuzzy | mid | in | match fuzziness=2 |
+| Q24 | count | fuzzy,prefix | mid | in | prefix + match fuzziness=2 |
 | Q25 | count | like | mid | in |  |
 | Q26 | count | like | hi | in |  |
 | Q27 | count | like | mid | in |  |
@@ -102,7 +99,7 @@ LynxDB's own forms of the predicate; their semantics are described below.
 | Q56 | group_by | and | hi | in |  |
 | Q57 | group_by | or | hi | in |  |
 | Q58 | group_by | regexp | hi | in |  |
-| Q59 | group_by | fuzzy | mid | out | fuzzy: outside the subset |
+| Q59 | group_by | fuzzy | mid | in | match fuzziness=1 |
 | Q60 | group_by | or | hi | in |  |
 | Q61 | group_by | term | hi | in |  |
 | Q62 | group_by | and | hi | in |  |

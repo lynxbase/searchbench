@@ -10,9 +10,10 @@ execution over HTTP (`POST /api/v1/query`).
 ```
 
 See [BENCHMARK_LOG.md](BENCHMARK_LOG.md) for measured AWS `m6i.8xlarge` results
-across `1b` and `10b` scales (`v26.12.6.17-stable` and `main` `7791d8b5`)
-alongside SereneDB, ClickHouse, Elasticsearch, OpenSearch, Quickwit, and
-VictoriaLogs.
+across `1b` (`71/71` ok, `20.23s` hot, `35.51 GiB`) and `10b` (`64/71` ok,
+`206.53s` hot, `352.34 GiB`, overtaking ClickHouse's `63/71`) on `main`
+`7791d8b5` and `v26.12.6.17-stable` alongside SereneDB, ClickHouse,
+Elasticsearch, OpenSearch, Quickwit, and VictoriaLogs.
 
 ## Building LynxDB
 
